@@ -9,6 +9,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getMissingAddressKeys, getReadContracts, getWriteContracts } from "@/lib/contracts";
+import { formatAprPercent, percentToBps } from "@/lib/apr";
+import { useHasWallet } from "@/lib/use-has-wallet";
 import { connectWallet, getBrowserProvider, getConnectedWallet, getWalletErrorMessage, hasEthereum } from "@/lib/web3";
 
 type ProposalStateKey = "unknown" | "pending" | "active" | "defeated" | "succeeded" | "executed";
@@ -67,6 +69,7 @@ export default function GovernancePage() {
   const [txHash, setTxHash] = useState("");
   const [error, setError] = useState("");
   const [isConnecting, setIsConnecting] = useState(false);
+  const hasWallet = useHasWallet();
   const [isLoading, setIsLoading] = useState(false);
   const [isProposing, setIsProposing] = useState(false);
   const [isVotingFor, setIsVotingFor] = useState(false);
@@ -77,7 +80,7 @@ export default function GovernancePage() {
   const missingAddressKeys = getMissingAddressKeys();
   const isLocalNetwork = process.env.NEXT_PUBLIC_CHAIN_ID === LOCAL_CHAIN_ID;
   const selectedProposal = proposals.find((item) => item.id === selectedProposalId) ?? null;
-  const aprBpsValue = Math.round(Number(aprPercentInput || "0") * 10_000);
+  const aprBpsValue = percentToBps(Number(aprPercentInput || "0"));
   const canCreateProposal = snapshot.votingPower >= snapshot.proposalThreshold && aprBpsValue > 0;
   const canVote = selectedProposal?.state === "active" && !selectedProposal.hasVoted;
   const canExecute = selectedProposal?.state === "succeeded";
@@ -87,7 +90,7 @@ export default function GovernancePage() {
       { label: "Total de propostas", value: snapshot.proposalCount.toString(), caption: "na DAO" },
       { label: "Bloco atual", value: formatCompact(snapshot.currentBlock), caption: "Sepolia" },
       { label: "Seu poder de voto", value: formatToken(snapshot.votingPower), caption: "AGRO delegados", highlight: true },
-      { label: "APR em vigor", value: formatApr(snapshot.currentAprBps), caption: snapshot.currentAprBps ? `${formatCompact(snapshot.currentAprBps)} bps` : "sem leitura" },
+      { label: "APR em vigor", value: formatAprPercent(snapshot.currentAprBps), caption: snapshot.currentAprBps ? `${formatCompact(snapshot.currentAprBps)} bps` : "sem leitura" },
     ];
   }, [snapshot]);
 
@@ -184,8 +187,7 @@ export default function GovernancePage() {
         try {
           const decoded = stakingInterface.decodeFunctionData("setApr", proposalRaw.data as string);
           const aprBps = Number(decoded[0]);
-          const aprPercent = aprBps / 10_000;
-          title = `Definir APR do staking para ${formatCompact(aprPercent)}%`;
+          title = `Definir APR do staking para ${formatAprPercent(aprBps)}`;
           descriptionText = proposalRaw.executed
             ? `Aprovada e executada no protocolo.`
             : mapProposalState(Number(stateRaw)) === "active"
@@ -397,7 +399,7 @@ export default function GovernancePage() {
               </div>
 
               <div className="staking-actions">
-                <Button onClick={handleConnect} variant="secondary" disabled={isConnecting || !hasEthereum()}>
+                <Button onClick={handleConnect} variant="secondary" disabled={isConnecting || !hasWallet}>
                   {isConnecting ? <Loader2 size={16} className="animate-spin" /> : <Wallet size={16} />}
                   {snapshot.address ? "Carteira conectada" : "Conectar carteira"}
                 </Button>
@@ -684,8 +686,4 @@ function formatCompact(value: number) {
 
 function formatToken(value: number) {
   return `${formatCompact(value)} AGRO`;
-}
-
-function formatApr(bps: number) {
-  return `${formatCompact(bps / 10_000)}%`;
 }
