@@ -1,4 +1,4 @@
-import { loadFixture, mine } from "@nomicfoundation/hardhat-toolbox/network-helpers";
+import { loadFixture, mine, mineUpTo } from "@nomicfoundation/hardhat-toolbox/network-helpers";
 import { expect } from "chai";
 import hre from "hardhat";
 import {
@@ -613,10 +613,13 @@ describe("AgroDAO", function () {
     });
 
     it("reverts execution when the proposal is defeated", async function () {
-      const { dao, proposalId, user, admin, votingDelay, votingPeriod, proposalThreshold } =
+      const { dao, staking, data, user, admin, votingDelay, votingPeriod, proposalThreshold } =
         await loadFixture(deployExecutableAgroDAOFixture);
 
+      // The quorum is fixed when the proposal is created, so lower it before proposing again.
       await dao.connect(admin).setVotingParams(proposalThreshold, proposalThreshold, votingDelay, votingPeriod);
+      await dao.connect(user).propose(await staking.getAddress(), 0, data, "Update APR again");
+      const proposalId = 2n;
 
       await mine(2);
       await dao.connect(user).vote(proposalId, true);
@@ -677,6 +680,50 @@ describe("AgroDAO", function () {
       expect(await dao.quorumVotes()).to.equal(quorumVotes);
 
       await expect(dao.connect(admin).execute(proposalId, { value: 0 })).to.be.revertedWith("execution failed");
+    });
+
+    it("keeps the quorum a proposal was created with", async function () {
+      const { dao, proposalId, admin, votingDelay, votingPeriod, proposalThreshold, quorumVotes } =
+        await loadFixture(deployExecutableAgroDAOFixture);
+
+      await dao.connect(admin).setVotingParams(proposalThreshold, quorumVotes * 1000n, votingDelay, votingPeriod);
+      await mine(2);
+      await dao.connect(admin).vote(proposalId, true);
+      await mine(votingDelay + votingPeriod + 1);
+
+      expect((await dao.proposals(proposalId)).quorumVotes).to.equal(quorumVotes);
+      expect(await dao.state(proposalId)).to.equal(4);
+      await dao.connect(admin).execute(proposalId);
+    });
+
+    it("does not revive a defeated proposal when the quorum drops", async function () {
+      const { dao, proposalId, admin, user, votingDelay, votingPeriod, proposalThreshold } =
+        await loadFixture(deployExecutableAgroDAOFixture);
+
+      await mine(2);
+      await dao.connect(user).vote(proposalId, true);
+      await mine(votingDelay + votingPeriod + 1);
+      await dao.connect(admin).setVotingParams(proposalThreshold, 1n, votingDelay, votingPeriod);
+
+      expect(await dao.state(proposalId)).to.equal(3);
+      await expect(dao.execute(proposalId)).to.be.revertedWith("quorum not reached");
+    });
+
+    it("expires an approved proposal after the execution window", async function () {
+      const { dao, proposalId, admin } = await loadFixture(deployExecutableAgroDAOFixture);
+
+      await mine(2);
+      await dao.connect(admin).vote(proposalId, true);
+
+      const { deadlineBlock } = await dao.proposals(proposalId);
+      const lastBlock = deadlineBlock + (await dao.EXECUTION_WINDOW());
+
+      await mineUpTo(lastBlock);
+      expect(await dao.state(proposalId)).to.equal(4);
+
+      await mine();
+      expect(await dao.state(proposalId)).to.equal(6);
+      await expect(dao.execute(proposalId)).to.be.revertedWith("proposal expired");
     });
   });
 

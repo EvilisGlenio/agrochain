@@ -1,56 +1,41 @@
-# Auditoria - AgroChain
+# Análise de segurança do AgroChain
 
-## 1. Escopo
+Revisão interna dos quatro contratos, feita com testes, harness e análise estática. Não substitui uma auditoria externa.
 
-Contratos auditados:
+A primeira análise, com Slither e Mythril, não apontou achado crítico ou alto. Uma revisão posterior da lógica encontrou os seis problemas abaixo, que essas ferramentas não pegaram. Todos foram reproduzidos em teste e corrigidos.
 
-- `AgroToken.sol`
-- `AgroLotNFT.sol`
-- `AgroStaking.sol`
-- `AgroDAO.sol`
+## Problemas corrigidos
 
-## 2. Controles aplicados
+| # | Gravidade | Problema | Correção | Teste |
+|---|---|---|---|---|
+| 1 | Alta | A recompensa de uma pessoa podia sair do depósito de outra | O contrato separa os depósitos (`totalStaked`) da reserva de recompensas | `never pays rewards out of another user's deposit` |
+| 2 | Alta | Com o preço vencido ou o contrato pausado, o depósito ficava preso | `unstake` não lê o preço e funciona durante a pausa | `allows unstake with a stale oracle, but not stake` e `still allows unstake while paused` |
+| 3 | Média | Uma taxa nova valia também para o tempo passado | Cada período rende com a taxa da época | `does not apply a new APR to past time` |
+| 4 | Média | O preço na hora do resgate definia o rendimento de todo o período | O preço novo vale só dali para a frente | `does not let the price at claim time change past rewards` |
+| 5 | Média | Mudar o quórum alterava votações encerradas, e uma proposta derrotada podia ser executada | O quórum fica gravado na proposta, e a execução tem prazo | `does not revive a defeated proposal when the quorum drops` e `expires an approved proposal after the execution window` |
+| 6 | Baixa | A taxa não tinha limite | Teto de 5.000% ao ano (`MAX_APR_BPS`) | `reverts an APR above the cap` |
 
-- Solidity `^0.8.28`
-- `AccessControl`
-- `Pausable`
-- `ReentrancyGuard`
-- `SafeERC20`
-- validações de oracle
+### Exemplo do problema 1
 
-Proteção com `nonReentrant`:
+Duas pessoas depositam 10.000 AGRO cada, com 20.000 na reserva. Depois de 30 dias, a primeira resgata 24.657 de recompensa e saca o depósito. Sobravam 5.342 AGRO no contrato, e a segunda não conseguia sacar os 10.000 dela.
 
-- `AgroLotNFT.mintLot`
-- `AgroStaking.stake`
-- `AgroStaking.claim`
-- `AgroStaking.unstake`
-- `AgroDAO.execute`
+Agora a primeira recebe os 20.000 da reserva, o restante fica pendente, e as duas sacam o depósito inteiro.
 
-## 3. Ferramentas executadas
+## Harness
 
-### Hardhat
+Os arquivos em [`test/foundry/`](../test/foundry) sorteiam ações de quatro usuários: 256 sequências de 128 ações para cada regra. As regras conferidas estão no [README](../README.md#testes-e-segurança).
 
-- `npx hardhat compile`: sem erros
-- `npx hardhat test`: `139 passing`
+## Slither
 
-### Slither
+O GitHub Actions falha se o Slither apontar algo de gravidade média ou alta. A versão atual tem só avisos baixos ou informativos, todos aceitos:
 
-- executado via Docker
-- sem achados críticos ou altos diretamente atribuíveis à lógica principal
+- **Chamada de baixo nível em `AgroDAO.execute`:** é como a DAO executa uma proposta, e só em contratos liberados.
+- **Uso de `timestamp` no staking:** necessário para calcular o rendimento e a idade do preço.
+- **Leitura com `this` em `_refreshActiveApr`:** permite tratar um preço inválido sem travar a mudança de taxa.
+- **`minStake` poderia ser `immutable`:** economia de gas, sem efeito na segurança.
 
-### Mythril
+O Mythril não foi executado de novo depois das correções.
 
-- executado via Docker
-- análise feita por `deployedBytecode`
-- sem achados críticos ou altos diretamente atribuíveis à lógica principal
+## O que continua em aberto
 
-## 4. Principais achados
-
-- alerta de reentrancy em `AgroLotNFT.mintLot`: mitigado com `ReentrancyGuard` e `nonReentrant`
-- `low-level call` em `AgroDAO.execute`: uso intencional da DAO
-- uso de `timestamp` no staking: esperado para cálculo temporal e validação de oracle
-- sugestão de `immutable` para `minStake`: melhoria de qualidade, não vulnerabilidade
-
-## 5. Conclusão
-
-O projeto apresentou boa aderência ao escopo acadêmico, com testes passando, auditoria estática executada e ausência de achados críticos ou altos na lógica principal da AgroChain.
+Os limites conhecidos, como a administração central, estão em [Limites do MVP](ARCHITECTURE.md#limites-do-mvp).

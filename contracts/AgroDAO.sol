@@ -17,7 +17,8 @@ contract AgroDAO is AccessControl, Pausable, ReentrancyGuard {
         Active,
         Defeated,
         Succeeded,
-        Executed
+        Executed,
+        Expired
     }
 
     struct Proposal {
@@ -31,7 +32,11 @@ contract AgroDAO is AccessControl, Pausable, ReentrancyGuard {
         uint256 forVotes;
         uint256 againstVotes;
         bool executed;
+        uint256 quorumVotes;
     }
+
+    /// @notice Prazo para executar uma proposta aprovada, em blocos: cerca de 7 dias na Ethereum.
+    uint64 public constant EXECUTION_WINDOW = 50_400;
 
     IVotes public immutable votesToken;
 
@@ -171,7 +176,8 @@ contract AgroDAO is AccessControl, Pausable, ReentrancyGuard {
             deadlineBlock: deadlineBlock,
             forVotes: 0,
             againstVotes: 0,
-            executed: false
+            executed: false,
+            quorumVotes: quorumVotes
         });
 
         emit Proposed(id, msg.sender, target, value, descriptionHash, snapshotBlock, deadlineBlock);
@@ -206,7 +212,8 @@ contract AgroDAO is AccessControl, Pausable, ReentrancyGuard {
         require(msg.value == proposal.value, "invalid value");
         require(block.number > proposal.deadlineBlock, "voting still active");
         require(!proposal.executed, "proposal already executed");
-        require(proposal.forVotes >= quorumVotes, "quorum not reached");
+        require(block.number <= uint256(proposal.deadlineBlock) + EXECUTION_WINDOW, "proposal expired");
+        require(proposal.forVotes >= proposal.quorumVotes, "quorum not reached");
         require(proposal.forVotes > proposal.againstVotes, "proposal defeated");
         require(allowedTargets[proposal.target], "target not allowed");
 
@@ -237,11 +244,15 @@ contract AgroDAO is AccessControl, Pausable, ReentrancyGuard {
             return ProposalState.Active;
         }
 
-        if (proposal.forVotes >= quorumVotes && proposal.forVotes > proposal.againstVotes) {
-            return ProposalState.Succeeded;
+        if (proposal.forVotes < proposal.quorumVotes || proposal.forVotes <= proposal.againstVotes) {
+            return ProposalState.Defeated;
         }
 
-        return ProposalState.Defeated;
+        if (block.number > uint256(proposal.deadlineBlock) + EXECUTION_WINDOW) {
+            return ProposalState.Expired;
+        }
+
+        return ProposalState.Succeeded;
     }
 
     function _exists(Proposal storage proposal) internal view returns (bool) {

@@ -13,7 +13,7 @@ import { formatAprPercent, percentToBps } from "@/lib/apr";
 import { useHasWallet } from "@/lib/use-has-wallet";
 import { connectWallet, getBrowserProvider, getConnectedWallet, getWalletErrorMessage, hasEthereum } from "@/lib/web3";
 
-type ProposalStateKey = "unknown" | "pending" | "active" | "defeated" | "succeeded" | "executed";
+type ProposalStateKey = "unknown" | "pending" | "active" | "defeated" | "succeeded" | "executed" | "expired";
 
 type GovernanceSnapshot = {
   address: string;
@@ -36,6 +36,7 @@ type ProposalCardData = {
   againstVotes: number;
   hasVoted: boolean;
   executed: boolean;
+  quorumVotes: number;
   quorumReached: boolean;
 };
 
@@ -58,6 +59,7 @@ const stateLabels: Record<ProposalStateKey, string> = {
   defeated: "Derrotada",
   succeeded: "Aprovada",
   executed: "Executada",
+  expired: "Expirada",
 };
 
 export default function GovernancePage() {
@@ -143,7 +145,7 @@ export default function GovernancePage() {
         contracts.dao.proposalThreshold(),
         provider.getBlockNumber(),
         contracts.token.getVotes(walletAddress),
-        contracts.staking.currentAprBps().catch(() => BigInt(0)),
+        contracts.staking.activeAprBps().catch(() => BigInt(0)),
       ]);
 
       const nextSnapshot = {
@@ -158,7 +160,7 @@ export default function GovernancePage() {
 
       setSnapshot(nextSnapshot);
 
-      const proposalsLoaded = await loadProposalCards(provider, Number(proposalCount), walletAddress, nextSnapshot.quorumVotes);
+      const proposalsLoaded = await loadProposalCards(provider, Number(proposalCount), walletAddress);
       setProposals(proposalsLoaded);
       setSelectedProposalId((current) => current ?? proposalsLoaded[0]?.id ?? null);
     } catch (loadError) {
@@ -168,7 +170,7 @@ export default function GovernancePage() {
     }
   }
 
-  async function loadProposalCards(provider: ethers.BrowserProvider, proposalCount: number, walletAddress: string, quorumVotes: number) {
+  async function loadProposalCards(provider: ethers.BrowserProvider, proposalCount: number, walletAddress: string) {
     const contracts = await getReadContracts(provider);
     const stakingInterface = new ethers.Interface(["function setApr(uint256 newAprBps)"]);
 
@@ -198,6 +200,7 @@ export default function GovernancePage() {
         }
 
         const forVotes = Number(ethers.formatUnits(proposalRaw.forVotes, 18));
+        const quorumVotes = Number(ethers.formatUnits(proposalRaw.quorumVotes, 18));
         const againstVotes = Number(ethers.formatUnits(proposalRaw.againstVotes, 18));
 
         return {
@@ -211,6 +214,7 @@ export default function GovernancePage() {
           againstVotes,
           hasVoted,
           executed: proposalRaw.executed as boolean,
+          quorumVotes,
           quorumReached: forVotes >= quorumVotes,
         } satisfies ProposalCardData;
       })
@@ -450,7 +454,7 @@ export default function GovernancePage() {
                     <div className="proposal-meta-grid">
                       <MetaMini label="Inicio da votacao" value={`bloco ${formatCompact(item.snapshotBlock)}`} />
                       <MetaMini label="Fim da votacao" value={`bloco ${formatCompact(item.deadlineBlock)}`} />
-                      <MetaMini label="Quorum minimo" value={`${formatToken(snapshot.quorumVotes)} AGRO · ${item.quorumReached ? "atingido" : "pendente"}`} />
+                      <MetaMini label="Quorum minimo" value={`${formatToken(item.quorumVotes)} · ${item.quorumReached ? "atingido" : "pendente"}`} />
                     </div>
 
                     {item.state === "active" ? (
@@ -591,6 +595,8 @@ function mapProposalState(state: number): ProposalStateKey {
       return "succeeded";
     case 5:
       return "executed";
+    case 6:
+      return "expired";
     default:
       return "unknown";
   }
@@ -635,6 +641,10 @@ function getActionHint(proposal: ProposalCardData) {
 
   if (proposal.state === "defeated") {
     return "Proposta derrotada ou sem quorum suficiente.";
+  }
+
+  if (proposal.state === "expired") {
+    return "Aprovada, mas o prazo para executar acabou.";
   }
 
   return "Acompanhe o estado da proposta.";

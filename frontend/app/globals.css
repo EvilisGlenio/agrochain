@@ -507,6 +507,7 @@ body {
   color: var(--dark);
 }
 
+.proposal-state-badge--expired,
 .proposal-state-badge--defeated {
   background: rgba(220, 38, 38, 0.12);
   color: #b91c1c;

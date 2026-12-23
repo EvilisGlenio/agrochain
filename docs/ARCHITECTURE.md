@@ -32,7 +32,9 @@ A recompensa é proporcional ao valor e ao tempo:
 recompensa = valor × APR × tempo / (1 ano × 10.000)
 ```
 
-O APR é medido em pontos-base: 10.000 equivalem a 100% ao ano. O valor inicial é 300.000, alto de propósito para a recompensa aparecer durante uma demonstração.
+Cada período rende com a taxa que valia nele. Uma taxa nova vale só dali para a frente.
+
+O APR é medido em pontos-base: 10.000 equivalem a 100% ao ano. O valor inicial é 300.000, alto de propósito para a recompensa aparecer durante uma demonstração. O teto é 500.000.
 
 O preço ETH/USD da Chainlink ajusta o APR:
 
@@ -42,9 +44,13 @@ O preço ETH/USD da Chainlink ajusta o APR:
 | De US$ 2.000 a US$ 3.000 | APR base |
 | Acima de US$ 3.000 | 110% do APR base |
 
-Um preço negativo, incompleto ou com mais de 24 horas é recusado. O staking mínimo é de 10 AGRO.
+O preço é lido em cada depósito, em cada mudança de taxa e quando alguém chama `syncApr`, aberto a qualquer carteira. O `activeAprBps` mostra a taxa que está rendendo; o `currentAprBps`, a que o preço de agora daria.
 
-Na rede local, um contrato de teste (`MockV3Aggregator`) faz o papel da Chainlink, com preço fixo de US$ 2.500. Depois de 24 horas esse preço vence e é preciso publicar os contratos de novo.
+Um preço negativo, incompleto ou com mais de 24 horas é recusado. Sem preço válido não dá para depositar, mas dá para sacar e resgatar. O staking mínimo é de 10 AGRO.
+
+O contrato soma os depósitos em `totalStaked`. Só o que passa dessa soma, a `rewardReserve`, paga recompensas. Se a reserva não cobrir um resgate, o contrato paga o que há e guarda o resto como pendente.
+
+Na rede local, um contrato de teste (`MockV3Aggregator`) faz o papel da Chainlink, com preço fixo de US$ 2.500. Depois de 24 horas esse preço vence, e para depositar de novo é preciso publicar os contratos outra vez.
 
 ## AgroDAO
 
@@ -56,11 +62,13 @@ stateDiagram-v2
     state "Aprovada" as Succeeded
     state "Derrotada" as Defeated
     state "Executada" as Executed
+    state "Expirada" as Expired
     [*] --> Pending: propor
     Pending --> Active: após 1 bloco
     Active --> Succeeded: quórum e maioria a favor
     Active --> Defeated: sem quórum ou sem maioria
     Succeeded --> Executed: executar
+    Succeeded --> Expired: prazo encerrado
 ```
 
 | Regra | Valor inicial |
@@ -69,15 +77,17 @@ stateDiagram-v2
 | Quórum, contado nos votos a favor | 1.000 AGRO |
 | Espera antes da votação | 1 bloco |
 | Duração da votação | 40 blocos |
+| Prazo para executar | 50.400 blocos, cerca de 7 dias |
 
 - Cada carteira vota uma vez por proposta.
+- O quórum é gravado quando a proposta é criada. Mudar a regra depois não altera votações antigas.
 - O peso do voto é o saldo delegado no bloco em que a espera termina.
 - Uma proposta só pode chamar contratos liberados. Na publicação, só o staking é liberado.
 - A DAO recebe permissão para mudar os parâmetros do staking, e é assim que uma votação altera o APR.
 
 ## Permissões
 
-Os contratos usam `AccessControl` e podem ser pausados. Quem publica recebe todas as permissões no começo.
+Os contratos usam `AccessControl` e podem ser pausados. A pausa do staking não impede o saque do depósito. Quem publica recebe todas as permissões no começo.
 
 | Permissão | Contratos | O que libera |
 |---|---|---|
@@ -90,6 +100,8 @@ Os contratos usam `AccessControl` e podem ser pausados. Quem publica recebe toda
 ## Limites do MVP
 
 - **Administração central:** a carteira que publicou continua podendo pausar os contratos e mudar o APR sem votação. Em produção, essas permissões iriam para a DAO.
-- **Recompensa finita:** o contrato de staking não separa o saldo de recompensas do valor depositado e não verifica se há reserva para pagar.
-- **Dependência do preço:** com o preço da Chainlink vencido, quem está em staking não consegue sacar nem resgatar até o preço ser atualizado.
+- **Recompensa finita:** quando a reserva acaba, a recompensa continua sendo contada, mas só é paga se alguém enviar mais AGRO ao contrato.
+- **Dependência do preço:** com o preço da Chainlink vencido, ninguém deposita até ele ser atualizado. A taxa também só muda quando alguém deposita ou chama `syncApr`.
+- **Pausa do token:** pausar o AgroToken trava todas as transferências, e com elas o saque do staking.
+- **Voto e staking:** AGRO em staking não conta como voto.
 - **Metadados do lote:** a tela de emissão usa uma URI de exemplo. Peso, colheita, código do produtor e certificação aparecem na prévia, mas ainda não são salvos.
