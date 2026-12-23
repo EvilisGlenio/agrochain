@@ -9,6 +9,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getMissingAddressKeys, getReadContracts, getWriteContracts } from "@/lib/contracts";
+import { formatAprPercent } from "@/lib/apr";
+import { useHasWallet } from "@/lib/use-has-wallet";
 import { connectWallet, getBrowserProvider, getConnectedWallet, getWalletErrorMessage, hasEthereum } from "@/lib/web3";
 
 type StakingSnapshot = {
@@ -35,6 +37,7 @@ export default function StakingPage() {
   const [txHash, setTxHash] = useState("");
   const [error, setError] = useState("");
   const [isConnecting, setIsConnecting] = useState(false);
+  const hasWallet = useHasWallet();
   const [isLoading, setIsLoading] = useState(false);
   const [isStaking, setIsStaking] = useState(false);
   const [isClaiming, setIsClaiming] = useState(false);
@@ -275,7 +278,7 @@ export default function StakingPage() {
               </div>
 
               <div className="staking-actions">
-                <Button onClick={handleConnect} variant="secondary" disabled={isConnecting || !hasEthereum()}>
+                <Button onClick={handleConnect} variant="secondary" disabled={isConnecting || !hasWallet}>
                   {isConnecting ? <Loader2 size={16} className="animate-spin" /> : <Wallet size={16} />}
                   {snapshot.address ? "Carteira conectada" : "Conectar carteira"}
                 </Button>
@@ -484,7 +487,7 @@ function formatApr(value: string) {
     return "indisponível";
   }
 
-  return `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(Number(value) / 10_000)}%`;
+  return formatAprPercent(Number(value));
 }
 
 function trimAmount(value: number) {

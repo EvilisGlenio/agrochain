@@ -7,7 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getNftContract, getMissingAddressKeys } from "@/lib/contracts";
-import { connectWallet, getBrowserProvider, getWalletErrorMessage, hasEthereum } from "@/lib/web3";
+import { useHasWallet } from "@/lib/use-has-wallet";
+import { connectWallet, getBrowserProvider, getWalletErrorMessage } from "@/lib/web3";
 
 const productOptions = [
   { value: "soja", label: "Soja", icon: "🌾" },
@@ -31,6 +32,7 @@ export default function MintPage() {
   const [txHash, setTxHash] = useState<string>("");
   const [error, setError] = useState<string>("");
   const [isConnecting, setIsConnecting] = useState(false);
+  const hasWallet = useHasWallet();
   const [isMinting, setIsMinting] = useState(false);
 
   const missingAddressKeys = getMissingAddressKeys();
@@ -229,7 +231,7 @@ export default function MintPage() {
               </div>
 
               <div className="mint-actions">
-                <Button onClick={handleConnect} variant="secondary" disabled={isConnecting || !hasEthereum()}>
+                <Button onClick={handleConnect} variant="secondary" disabled={isConnecting || !hasWallet}>
                   {isConnecting ? <Loader2 size={16} className="animate-spin" /> : <Wallet size={16} />}
                   {address ? "Carteira conectada" : "Conectar carteira"}
                 </Button>
