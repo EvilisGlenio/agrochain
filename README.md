@@ -1,25 +1,43 @@
-# AgroChain MVP
+<p align="center">
+  <img src="frontend/public/agrochain.png" alt="AgroChain" width="640">
+</p>
 
-MVP Web3 para rastreabilidade e governança em cadeias agro.
+# AgroChain
 
-## O que o projeto entrega
+Projeto acadêmico: um MVP em blockchain para rastrear lotes de produção agro e deixar a própria comunidade decidir as regras do protocolo.
 
-- `ERC-20`: token AGRO com `ERC20Votes`
-- `ERC-721`: NFT de lotes agro
-- staking com recompensa
-- DAO simplificada
-- oracle Chainlink ETH/USD
-- scripts `ethers.js`
-- mini frontend em Next.js
+Cada lote vira um NFT com seus dados. Quem tem o token AGRO pode fazer staking para ganhar recompensa e votar em propostas, como mudar a taxa de rendimento do staking. A proposta aprovada é executada pelo próprio contrato.
 
-## Contratos
+Os contratos estão publicados na rede de testes Sepolia e o frontend em Next.js conversa com eles pela MetaMask.
 
-- `contracts/AgroToken.sol`
-- `contracts/AgroLotNFT.sol`
-- `contracts/AgroStaking.sol`
-- `contracts/AgroDAO.sol`
+## O que tem aqui
 
-## Tutorial Sepolia
+- `AgroToken.sol`: token ERC-20 (AGRO) com votos delegáveis (`ERC20Votes`)
+- `AgroLotNFT.sol`: NFT ERC-721 para cada lote, com controle de quem pode emitir (`MINTER_ROLE`)
+- `AgroStaking.sol`: staking de AGRO com recompensa, usando o oracle Chainlink ETH/USD
+- `AgroDAO.sol`: proposta, votação e execução on-chain
+- `frontend/`: telas de emissão de lote, staking e governança (Next.js)
+- `scripts/`: automação com `ethers.js` para cada passo do fluxo
+
+**Stack:** Solidity · OpenZeppelin · Hardhat · Hardhat Ignition · ethers.js · Chainlink · Next.js · TypeScript
+
+## Testes e segurança
+
+- `npx hardhat test`: 139 testes passando, rodados a cada push pelo GitHub Actions
+- Análise estática com Slither e Mythril (resultado em `docs/AUDIT.md`)
+
+## Como funciona a demo
+
+1. emitir o NFT de um lote
+2. fazer staking de AGRO
+3. delegar votos
+4. criar uma proposta
+5. votar
+6. executar a proposta aprovada
+
+A arquitetura e o diagrama estão em [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Rodando na Sepolia
 
 ### 1. Pré-requisitos
 
@@ -133,7 +151,7 @@ npx ts-node scripts/execute.ts
 - para emitir NFT, a carteira precisa ter `MINTER_ROLE`
 - a governança usa blocos, então em Sepolia é necessário aguardar a rede avançar entre proposta, voto e execução
 
-## Sepolia
+## Contratos na Sepolia
 
 ### Endereços
 
@@ -149,26 +167,6 @@ npx ts-node scripts/execute.ts
 - `AgroStaking`: `https://sepolia.etherscan.io/address/0x59fB33f44d4FfC7CE7b30bB6b76726Ad4aC0c0F9#code`
 - `AgroDAO`: `https://sepolia.etherscan.io/address/0x5272108cb932b543442A20350ABBA110E38a376d#code`
 
-## Frontend
+## Licença
 
-## Fluxo da demo
-
-1. emitir NFT
-2. fazer staking de AGRO
-3. delegar votos
-4. criar proposta
-5. votar
-6. executar proposta
-
-## Testes e auditoria
-
-- `npx hardhat test`: `139 passing`
-- `Slither`: executado
-- `Mythril`: executado
-
-## Documentos
-
-- `docs/ARCHITECTURE.md`
-- `docs/AUDIT.md`
-- `docs/REPORT.md`
-- `docs/DEMO_SCRIPT.md`
+[MIT](LICENSE)
