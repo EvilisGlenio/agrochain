@@ -1,174 +1,147 @@
-# AgroChain MVP
+<p align="center">
+  <img src="docs/img/capa.png" alt="AgroChain: lotes agro registrados em blockchain, com as telas de governança e staking" width="100%">
+</p>
 
-MVP Web3 para rastreabilidade e governança em cadeias agro.
+<p align="center">
+  <a href="https://github.com/EvilisGlenio/agrochain/actions/workflows/test.yml"><img src="https://github.com/EvilisGlenio/agrochain/actions/workflows/test.yml/badge.svg?branch=main" alt="Situação dos testes"></a>
+  <img src="https://img.shields.io/badge/Solidity-0.8.28-363636?logo=solidity&logoColor=white" alt="Solidity 0.8.28">
+  <img src="https://img.shields.io/badge/Next.js-15-000000?logo=nextdotjs&logoColor=white" alt="Next.js 15">
+  <img src="https://img.shields.io/badge/rede-Sepolia-627EEA?logo=ethereum&logoColor=white" alt="Rede de testes Sepolia">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-2f8f1f" alt="Licença MIT"></a>
+</p>
 
-## O que o projeto entrega
+O **AgroChain** registra lotes de produção agrícola em blockchain. Cada lote vira um NFT, com o produto, o produtor e a data de registro. Quem tem o token AGRO pode deixá-lo em staking para ganhar recompensa e votar em mudanças, como a taxa desse rendimento.
 
-- `ERC-20`: token AGRO com `ERC20Votes`
-- `ERC-721`: NFT de lotes agro
-- staking com recompensa
-- DAO simplificada
-- oracle Chainlink ETH/USD
-- scripts `ethers.js`
-- mini frontend em Next.js
+É um projeto acadêmico, um MVP feito para rodar em rede de testes.
 
-## Contratos
+## Telas
 
-- `contracts/AgroToken.sol`
-- `contracts/AgroLotNFT.sol`
-- `contracts/AgroStaking.sol`
-- `contracts/AgroDAO.sol`
+| Painel | Lotes |
+|:---:|:---:|
+| <img src="docs/img/painel.png" alt="Tela inicial do AgroChain" width="420"> | <img src="docs/img/lotes.png" alt="Tela de emissão do NFT de um lote" width="420"> |
+| Apresenta o projeto e mostra se os contratos estão configurados | Escolha do produto e prévia do NFT antes de assinar |
 
-## Tutorial Sepolia
+| Recompensas | Governança |
+|:---:|:---:|
+| <img src="docs/img/staking.png" alt="Tela de staking de AGRO" width="420"> | <img src="docs/img/governanca.png" alt="Tela de governança, com uma proposta em votação" width="420"> |
+| Saldo, valor em staking e recompensa para resgatar | Propostas com o placar, o quórum e o resultado |
 
-### 1. Pré-requisitos
+> As imagens são de uma rede local, com dados de teste. O selo "Sepolia" das telas é um texto fixo.
 
-Você vai precisar de:
+## Como funciona
 
-- Node.js e npm
-- MetaMask
-- uma carteira com ETH de teste em Sepolia
-- um RPC da Sepolia
+São quatro contratos. O frontend e os scripts conversam direto com eles, sem servidor no meio.
 
-### 2. Instalação
-
-Na raiz do projeto:
-
-```bash
-npm install
+```mermaid
+flowchart LR
+    U["Carteira<br>MetaMask"] --> F["Frontend<br>Next.js"]
+    F --> N["AgroLotNFT<br>lotes"]
+    F --> S["AgroStaking<br>recompensas"]
+    F --> D["AgroDAO<br>votação"]
+    T["AgroToken<br>AGRO"] -->|"saldo em staking"| S
+    T -->|"peso do voto"| D
+    D -->|"muda a taxa"| S
+    O["Chainlink<br>ETH/USD"] -->|"preço"| S
 ```
 
-No frontend:
+- **Lotes:** só carteiras autorizadas emitem um lote.
+- **Votos:** o peso de cada voto é o saldo delegado em um bloco anterior à votação. Comprar token no meio dela não muda o resultado.
+- **Execução:** a proposta aprovada é executada pelo contrato, e só em endereços liberados antes.
+- **Preço:** o rendimento varia 10% para cima ou para baixo conforme o ETH/USD. Um preço com mais de 24 horas é recusado.
+
+As regras de cada contrato e os limites do MVP estão em [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Experimentar na sua máquina
+
+Você precisa do Node.js 22 e da MetaMask. Não precisa de ETH nem de conta em nenhum serviço.
+
+**1. Suba a rede local** e deixe este terminal aberto:
+
+```bash
+git clone https://github.com/EvilisGlenio/agrochain.git
+cd agrochain
+npm install
+npx hardhat node
+```
+
+**2. Publique os contratos** em outro terminal, na mesma pasta:
+
+```bash
+npx hardhat ignition deploy ignition/modules/AgroChainLocal.ts --network localhost
+```
+
+**3. Configure o frontend.** Crie o arquivo `frontend/.env.local` com os endereços que o comando anterior mostrou:
+
+```env
+NEXT_PUBLIC_CHAIN_ID=31337
+NEXT_PUBLIC_NETWORK_NAME=localhost
+NEXT_PUBLIC_AGRO_TOKEN=
+NEXT_PUBLIC_AGRO_NFT=
+NEXT_PUBLIC_AGRO_STAKING=
+NEXT_PUBLIC_AGRO_DAO=
+```
+
+**4. Abra o app:**
 
 ```bash
 cd frontend
 npm install
-```
-
-### 3. Configurar `.env` da raiz
-
-Crie um `.env` na raiz com:
-
-```env
-RPC_URL=https://eth-sepolia.g.alchemy.com/v2/SUA_CHAVE
-PRIVATE_KEY=0xSUA_PRIVATE_KEY
-
-SEPOLIA_RPC_URL=https://eth-sepolia.g.alchemy.com/v2/SUA_CHAVE
-SEPOLIA_PRIVATE_KEY=0xSUA_PRIVATE_KEY
-ETHERSCAN_API_KEY=SUA_CHAVE_ETHERSCAN
-
-AGRO_TOKEN=0x7205bFb3862E3370255D6c812EB9E9B9cC2A708D
-AGRO_NFT=0x09886ABE143F7aF05660aeE837C9dbcaA5677386
-AGRO_STAKING=0x59fB33f44d4FfC7CE7b30bB6b76726Ad4aC0c0F9
-AGRO_DAO=0x5272108cb932b543442A20350ABBA110E38a376d
-```
-
-### 4. Configurar `frontend/.env.local`
-
-```env
-NEXT_PUBLIC_CHAIN_ID=11155111
-NEXT_PUBLIC_NETWORK_NAME=sepolia
-NEXT_PUBLIC_AGRO_TOKEN=0x7205bFb3862E3370255D6c812EB9E9B9cC2A708D
-NEXT_PUBLIC_AGRO_NFT=0x09886ABE143F7aF05660aeE837C9dbcaA5677386
-NEXT_PUBLIC_AGRO_STAKING=0x59fB33f44d4FfC7CE7b30bB6b76726Ad4aC0c0F9
-NEXT_PUBLIC_AGRO_DAO=0x5272108cb932b543442A20350ABBA110E38a376d
-```
-
-### 5. Rodar o frontend
-
-```bash
-cd frontend
 npm run dev
 ```
 
-Abra:
+**5. Prepare a MetaMask.** Adicione a rede `http://127.0.0.1:8545`, com chain ID `31337`, e importe a chave da `Account #0` que o `hardhat node` mostrou. Ela já tem AGRO e permissão para emitir lotes. Essa chave é pública: use só na rede local.
 
-```text
-http://localhost:3000
-```
+Abra `http://localhost:3000` e siga pelo menu: emita um lote, faça staking e crie uma proposta. Antes de propor ou votar, delegue os votos para você mesmo com o `delegate.ts`, da próxima seção. Na rede local, a tela de governança tem botões para avançar os blocos e encerrar a votação.
 
-### 6. Conectar a carteira
+## Usar pelo terminal
 
-No MetaMask:
+Copie o `.env.example` para `.env`, preencha a chave da carteira e os endereços dos contratos e rode:
 
-- selecione a rede `Sepolia`
-- conecte a carteira usada no deploy ou outra carteira com as permissões necessárias
+| Comando | O que faz |
+|---|---|
+| `npx ts-node scripts/status.ts` | Mostra saldo, votos, staking e número de propostas |
+| `npx ts-node scripts/mint-lot.ts` | Emite um lote |
+| `npx ts-node scripts/stake.ts` | Coloca AGRO em staking |
+| `npx ts-node scripts/claim.ts` | Resgata a recompensa |
+| `npx ts-node scripts/delegate.ts` | Delega os votos para a sua carteira |
+| `npx ts-node scripts/propose-set-apr.ts` | Propõe uma nova taxa de rendimento |
+| `npx ts-node scripts/vote.ts` | Vota em uma proposta |
+| `npx ts-node scripts/execute.ts` | Executa uma proposta aprovada |
+| `npx ts-node scripts/grant-nft-minter.ts <carteira>` | Autoriza outra carteira a emitir lotes |
 
-### 7. Fluxo mínimo da demo
+## Contratos na Sepolia
 
-No frontend:
+| Contrato | Endereço |
+|---|---|
+| AgroToken | [`0x7205bFb3862E3370255D6c812EB9E9B9cC2A708D`](https://sepolia.etherscan.io/address/0x7205bFb3862E3370255D6c812EB9E9B9cC2A708D#code) |
+| AgroLotNFT | [`0x09886ABE143F7aF05660aeE837C9dbcaA5677386`](https://sepolia.etherscan.io/address/0x09886ABE143F7aF05660aeE837C9dbcaA5677386#code) |
+| AgroStaking | [`0x59fB33f44d4FfC7CE7b30bB6b76726Ad4aC0c0F9`](https://sepolia.etherscan.io/address/0x59fB33f44d4FfC7CE7b30bB6b76726Ad4aC0c0F9#code) |
+| AgroDAO | [`0x5272108cb932b543442A20350ABBA110E38a376d`](https://sepolia.etherscan.io/address/0x5272108cb932b543442A20350ABBA110E38a376d#code) |
 
-1. emitir NFT em `/mint`
-2. fazer staking em `/staking`
-3. resgatar recompensa, se desejar
-4. delegar votos com script
-5. criar proposta em `/governanca`
-6. votar
-7. aguardar o fim da janela de votação
-8. executar a proposta
+Para usar esses contratos no frontend, troque os endereços no `frontend/.env.local`, com `NEXT_PUBLIC_CHAIN_ID=11155111` e `NEXT_PUBLIC_NETWORK_NAME=sepolia`. Emitir lotes neles exige autorização de quem publicou.
 
-### 8. Delegar votos
+Para publicar os seus, preencha `SEPOLIA_RPC_URL` e `SEPOLIA_PRIVATE_KEY` no `.env` e rode `npm run deploy:sepolia`.
 
-Na raiz do projeto:
+## Por dentro do código
+
+| Onde | O que tem |
+|---|---|
+| [`contracts/`](contracts) | Os quatro contratos e os mocks usados nos testes |
+| [`test/`](test) | 139 testes dos contratos |
+| [`ignition/modules/`](ignition/modules) | Publicação na Sepolia e na rede local |
+| [`scripts/`](scripts) | Os comandos de terminal, com ethers.js |
+| [`frontend/`](frontend) | As telas, em Next.js |
+| [`docs/`](docs) | [Arquitetura](docs/ARCHITECTURE.md) e [análise de segurança](docs/AUDIT.md) |
+
+## Testes e segurança
 
 ```bash
-npx ts-node scripts/delegate.ts
+npm run compile
+npm test
 ```
 
-### 9. Scripts úteis
+O GitHub Actions roda os 139 testes a cada pull request e a cada push na `main`. Os contratos usam as bibliotecas da OpenZeppelin e passaram por análise com Slither e Mythril, sem achado crítico ou alto na lógica principal. O resultado está em [`docs/AUDIT.md`](docs/AUDIT.md). Não houve auditoria externa.
 
-```bash
-npx ts-node scripts/status.ts
-npx ts-node scripts/mint-lot.ts
-npx ts-node scripts/stake.ts
-npx ts-node scripts/claim.ts
-npx ts-node scripts/propose-set-apr.ts
-npx ts-node scripts/vote.ts
-npx ts-node scripts/execute.ts
-```
+## Licença
 
-### 10. Observações
-
-- para criar proposta, a carteira precisa ter votos delegados
-- para emitir NFT, a carteira precisa ter `MINTER_ROLE`
-- a governança usa blocos, então em Sepolia é necessário aguardar a rede avançar entre proposta, voto e execução
-
-## Sepolia
-
-### Endereços
-
-- `AgroToken`: `0x7205bFb3862E3370255D6c812EB9E9B9cC2A708D`
-- `AgroLotNFT`: `0x09886ABE143F7aF05660aeE837C9dbcaA5677386`
-- `AgroStaking`: `0x59fB33f44d4FfC7CE7b30bB6b76726Ad4aC0c0F9`
-- `AgroDAO`: `0x5272108cb932b543442A20350ABBA110E38a376d`
-
-### Explorer
-
-- `AgroToken`: `https://sepolia.etherscan.io/address/0x7205bFb3862E3370255D6c812EB9E9B9cC2A708D#code`
-- `AgroLotNFT`: `https://sepolia.etherscan.io/address/0x09886ABE143F7aF05660aeE837C9dbcaA5677386#code`
-- `AgroStaking`: `https://sepolia.etherscan.io/address/0x59fB33f44d4FfC7CE7b30bB6b76726Ad4aC0c0F9#code`
-- `AgroDAO`: `https://sepolia.etherscan.io/address/0x5272108cb932b543442A20350ABBA110E38a376d#code`
-
-## Frontend
-
-## Fluxo da demo
-
-1. emitir NFT
-2. fazer staking de AGRO
-3. delegar votos
-4. criar proposta
-5. votar
-6. executar proposta
-
-## Testes e auditoria
-
-- `npx hardhat test`: `139 passing`
-- `Slither`: executado
-- `Mythril`: executado
-
-## Documentos
-
-- `docs/ARCHITECTURE.md`
-- `docs/AUDIT.md`
-- `docs/REPORT.md`
-- `docs/DEMO_SCRIPT.md`
+[MIT](LICENSE)

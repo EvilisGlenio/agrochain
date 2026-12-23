@@ -1,63 +1,95 @@
-# Arquitetura - AgroChain
+# Arquitetura do AgroChain
 
-## 1. Problema
+O AgroChain é um MVP acadêmico com três objetivos:
 
-A AgroChain propõe um MVP para:
+- registrar lotes agro de um jeito que qualquer pessoa possa conferir
+- recompensar quem participa, com staking
+- mudar as regras do protocolo por votação
 
-- registrar lotes agro de forma auditável
-- criar incentivos com staking
-- permitir ajustes de protocolo por governança on-chain
+A visão geral, com o diagrama e as telas, está no [README](../README.md). Aqui ficam as regras de cada contrato.
 
-## 2. Componentes
+## AgroToken
 
-- `AgroToken.sol`: ERC-20 AGRO com `ERC20Votes`
-- `AgroLotNFT.sol`: ERC-721 para lotes agro
-- `AgroStaking.sol`: staking com recompensa e oracle
-- `AgroDAO.sol`: proposta, voto e execução
-- `frontend/`: interface Web3
-- `scripts/`: automação com `ethers.js`
+Token ERC-20 (AGRO) com `ERC20Votes` e `ERC20Permit`, da OpenZeppelin.
 
-## 3. Justificativa dos padrões
+- A publicação cria 100.000 AGRO e manda 20.000 para o contrato de staking, que paga as recompensas.
+- Ter saldo não basta para votar. A carteira precisa delegar os votos, para ela mesma ou para outra.
+- O `ERC20Votes` guarda o histórico de votos por bloco, que a votação consulta.
 
-- `ERC-20`: adequado para ativo fungível, staking e governança
-- `ERC-721`: adequado para lotes únicos com metadados próprios
+## AgroLotNFT
 
-## 4. Fluxo principal
+Token ERC-721 (ALOT). Cada lote é um item único, por isso NFT e não ERC-20.
 
-1. emitir NFT de lote
-2. fazer staking de AGRO
-3. delegar votos
-4. criar proposta
-5. votar
-6. executar proposta aprovada
+- Só quem tem `MINTER_ROLE` emite.
+- O contrato guarda o produtor (a carteira que emitiu), o tipo do produto e a data de registro.
+- Os demais dados do lote, como peso e colheita, ficam no arquivo apontado pela URI do token.
 
-## 5. Oracle
+## AgroStaking
 
-O staking usa Chainlink ETH/USD em Sepolia para influenciar a lógica de APR/recompensa.
+A recompensa é proporcional ao valor e ao tempo:
 
-## 6. Diagrama
-
-```mermaid
-flowchart LR
-    U[Usuario] --> F[Frontend]
-    U --> S[Scripts ethers.js]
-
-    F --> T[AgroToken]
-    F --> N[AgroLotNFT]
-    F --> ST[AgroStaking]
-    F --> D[AgroDAO]
-
-    S --> T
-    S --> N
-    S --> ST
-    S --> D
-
-    T --> ST
-    T --> D
-    D --> ST
-    O[Chainlink ETH/USD] --> ST
+```text
+recompensa = valor × APR × tempo / (1 ano × 10.000)
 ```
 
-## 7. Resumo
+O APR é medido em pontos-base: 10.000 equivalem a 100% ao ano. O valor inicial é 300.000, alto de propósito para a recompensa aparecer durante uma demonstração.
 
-A AgroChain foi desenhada como um MVP Web3 simples e demonstrável, cobrindo token, NFT, staking, governança, oracle e integração Web3 em Sepolia.
+O preço ETH/USD da Chainlink ajusta o APR:
+
+| Preço ETH/USD | APR aplicado |
+|---|---|
+| Abaixo de US$ 2.000 | 90% do APR base |
+| De US$ 2.000 a US$ 3.000 | APR base |
+| Acima de US$ 3.000 | 110% do APR base |
+
+Um preço negativo, incompleto ou com mais de 24 horas é recusado. O staking mínimo é de 10 AGRO.
+
+Na rede local, um contrato de teste (`MockV3Aggregator`) faz o papel da Chainlink, com preço fixo de US$ 2.500. Depois de 24 horas esse preço vence e é preciso publicar os contratos de novo.
+
+## AgroDAO
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Pendente" as Pending
+    state "Em votação" as Active
+    state "Aprovada" as Succeeded
+    state "Derrotada" as Defeated
+    state "Executada" as Executed
+    [*] --> Pending: propor
+    Pending --> Active: após 1 bloco
+    Active --> Succeeded: quórum e maioria a favor
+    Active --> Defeated: sem quórum ou sem maioria
+    Succeeded --> Executed: executar
+```
+
+| Regra | Valor inicial |
+|---|---|
+| Votos para criar uma proposta | 100 AGRO |
+| Quórum, contado nos votos a favor | 1.000 AGRO |
+| Espera antes da votação | 1 bloco |
+| Duração da votação | 40 blocos |
+
+- Cada carteira vota uma vez por proposta.
+- O peso do voto é o saldo delegado no bloco em que a espera termina.
+- Uma proposta só pode chamar contratos liberados. Na publicação, só o staking é liberado.
+- A DAO recebe permissão para mudar os parâmetros do staking, e é assim que uma votação altera o APR.
+
+## Permissões
+
+Os contratos usam `AccessControl` e podem ser pausados. Quem publica recebe todas as permissões no começo.
+
+| Permissão | Contratos | O que libera |
+|---|---|---|
+| `DEFAULT_ADMIN_ROLE` | Todos | Dar e tirar permissões |
+| `PAUSER_ROLE` | Todos | Pausar e retomar o contrato |
+| `MINTER_ROLE` | AgroToken e AgroLotNFT | Criar AGRO e emitir lotes |
+| `PARAMETER_ROLE` | AgroStaking e AgroDAO | Mudar o APR, os limites de preço e as regras de votação |
+| `TARGET_ROLE` | AgroDAO | Liberar contratos para as propostas |
+
+## Limites do MVP
+
+- **Administração central:** a carteira que publicou continua podendo pausar os contratos e mudar o APR sem votação. Em produção, essas permissões iriam para a DAO.
+- **Recompensa finita:** o contrato de staking não separa o saldo de recompensas do valor depositado e não verifica se há reserva para pagar.
+- **Dependência do preço:** com o preço da Chainlink vencido, quem está em staking não consegue sacar nem resgatar até o preço ser atualizado.
+- **Metadados do lote:** a tela de emissão usa uma URI de exemplo. Peso, colheita, código do produtor e certificação aparecem na prévia, mas ainda não são salvos.
