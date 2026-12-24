@@ -114,14 +114,12 @@ Copie o `.env.example` para `.env`, preencha a chave da carteira e os endereços
 
 | Contrato | Endereço |
 |---|---|
-| AgroToken | [`0x7205bFb3862E3370255D6c812EB9E9B9cC2A708D`](https://sepolia.etherscan.io/address/0x7205bFb3862E3370255D6c812EB9E9B9cC2A708D#code) |
-| AgroLotNFT | [`0x09886ABE143F7aF05660aeE837C9dbcaA5677386`](https://sepolia.etherscan.io/address/0x09886ABE143F7aF05660aeE837C9dbcaA5677386#code) |
-| AgroStaking | [`0x59fB33f44d4FfC7CE7b30bB6b76726Ad4aC0c0F9`](https://sepolia.etherscan.io/address/0x59fB33f44d4FfC7CE7b30bB6b76726Ad4aC0c0F9#code) |
-| AgroDAO | [`0x5272108cb932b543442A20350ABBA110E38a376d`](https://sepolia.etherscan.io/address/0x5272108cb932b543442A20350ABBA110E38a376d#code) |
+| AgroToken | [`0xB0241A4ACA4Aa36eaa49A68630e2dAD38a514a04`](https://sepolia.etherscan.io/address/0xB0241A4ACA4Aa36eaa49A68630e2dAD38a514a04#code) |
+| AgroLotNFT | [`0xbB8b25f5E6626cC13ef5C77CE6CE54Dd78a8F132`](https://sepolia.etherscan.io/address/0xbB8b25f5E6626cC13ef5C77CE6CE54Dd78a8F132#code) |
+| AgroStaking | [`0x44bcBC06E08BB6f7ec5023cA988875F3CdBE8196`](https://sepolia.etherscan.io/address/0x44bcBC06E08BB6f7ec5023cA988875F3CdBE8196#code) |
+| AgroDAO | [`0x921764a5cb266B76790E1484A7024473E778f867`](https://sepolia.etherscan.io/address/0x921764a5cb266B76790E1484A7024473E778f867#code) |
 
-> Esses endereços são da versão anterior às correções de staking e votação. O frontend atual precisa dos contratos novos: publique os seus ou use a rede local.
-
-Para usar contratos da Sepolia no frontend, troque os endereços no `frontend/.env.local`, com `NEXT_PUBLIC_CHAIN_ID=11155111` e `NEXT_PUBLIC_NETWORK_NAME=sepolia`. Emitir lotes neles exige autorização de quem publicou.
+Para usar esses contratos no frontend, troque os endereços no `frontend/.env.local`, com `NEXT_PUBLIC_CHAIN_ID=11155111` e `NEXT_PUBLIC_NETWORK_NAME=sepolia`. Emitir lotes neles exige autorização de quem publicou.
 
 Para publicar os seus, preencha `SEPOLIA_RPC_URL` e `SEPOLIA_PRIVATE_KEY` no `.env` e rode `npm run deploy:sepolia`.
 
