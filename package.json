@@ -11,6 +11,7 @@
     "coverage": "hardhat coverage",
     "node": "hardhat node",
     "deploy:sepolia": "hardhat ignition deploy ignition/modules/AgroChain.ts --network sepolia",
+    "deploy:lot:sepolia": "hardhat ignition deploy ignition/modules/AgroLotNFT.ts --network sepolia",
     "verify:sepolia": "hardhat ignition deploy ignition/modules/AgroChain.ts --network sepolia --verify"
   },
   "devDependencies": {

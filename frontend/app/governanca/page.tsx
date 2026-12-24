@@ -398,8 +398,8 @@ export default function GovernancePage() {
               </div>
 
               <div className="stake-estimate-box">
-                <EstimateRow label="Threshold para propor" value={`${formatToken(snapshot.proposalThreshold)} AGRO`} />
-                <EstimateRow label="Seu poder de voto" value={`${formatToken(snapshot.votingPower)} AGRO`} />
+                <EstimateRow label="Threshold para propor" value={formatToken(snapshot.proposalThreshold)} />
+                <EstimateRow label="Seu poder de voto" value={formatToken(snapshot.votingPower)} />
               </div>
 
               <div className="staking-actions">
@@ -442,8 +442,8 @@ export default function GovernancePage() {
                     <p className="card__description">{item.description}</p>
 
                     <div className="proposal-vote-summary">
-                      <span className="proposal-vote-summary__for">A favor · {formatToken(item.forVotes)} AGRO{totalVotes > 0 ? ` · ${Math.round(forPercent)}%` : ""}</span>
-                      <span className="proposal-vote-summary__against">Contra · {formatToken(item.againstVotes)} AGRO{totalVotes > 0 ? ` · ${Math.round(againstPercent)}%` : ""}</span>
+                      <span className="proposal-vote-summary__for">A favor · {formatToken(item.forVotes)}{totalVotes > 0 ? ` · ${Math.round(forPercent)}%` : ""}</span>
+                      <span className="proposal-vote-summary__against">Contra · {formatToken(item.againstVotes)}{totalVotes > 0 ? ` · ${Math.round(againstPercent)}%` : ""}</span>
                     </div>
 
                     <div className="proposal-vote-bar">
@@ -459,7 +459,7 @@ export default function GovernancePage() {
 
                     {item.state === "active" ? (
                       <div className="proposal-inline-callout">
-                        Seu poder de voto disponivel: <strong>{formatToken(snapshot.votingPower)} AGRO</strong> · {item.hasVoted ? "voce ja votou nesta proposta" : "voce ainda nao votou nesta proposta"}
+                        Seu poder de voto disponivel: <strong>{formatToken(snapshot.votingPower)}</strong> · {item.hasVoted ? "voce ja votou nesta proposta" : "voce ainda nao votou nesta proposta"}
                       </div>
                     ) : null}
 
@@ -495,7 +495,7 @@ export default function GovernancePage() {
             <CardContent>
               <div className="reward-highlight">
                 <div>
-                  <strong className="reward-highlight__value">{formatToken(snapshot.votingPower)}</strong>
+                  <strong className="reward-highlight__value">{formatCompact(snapshot.votingPower)}</strong>
                   <span className="reward-highlight__unit">AGRO</span>
                 </div>
                 <p className="card__description">tokens delegados para voto</p>

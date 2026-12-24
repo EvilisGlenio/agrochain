@@ -1,6 +1,7 @@
 "use client";
 
 import { BrowserProvider, Eip1193Provider, JsonRpcSigner } from "ethers";
+import { chainId, chainIdHex, networkLabel, rpcUrl } from "@/lib/network";
 
 declare global {
   interface Window {
@@ -67,7 +68,51 @@ export async function getSigner(): Promise<JsonRpcSigner> {
   return signer;
 }
 
+const UNKNOWN_CHAIN = 4902;
+
+/** Conecta a carteira e pede a troca de rede quando ela está em outra. */
+export async function connectOnRightNetwork() {
+  const connection = await connectWallet();
+
+  if (Number(connection.network.chainId) === chainId) {
+    return connection;
+  }
+
+  try {
+    await window.ethereum!.request({ method: "wallet_switchEthereumChain", params: [{ chainId: chainIdHex }] });
+  } catch (error) {
+    if ((error as { code?: number }).code !== UNKNOWN_CHAIN) {
+      throw new Error(`Troque a rede da carteira para ${networkLabel} e tente de novo.`);
+    }
+
+    await window.ethereum!.request({
+      method: "wallet_addEthereumChain",
+      params: [
+        {
+          chainId: chainIdHex,
+          chainName: networkLabel,
+          rpcUrls: [rpcUrl],
+          nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+        },
+      ],
+    });
+  }
+
+  // O provider antigo ficou preso à rede anterior.
+  return connectWallet();
+}
+
 export function getWalletErrorMessage(error: unknown) {
+  const { code, reason } = (error ?? {}) as { code?: string | number; reason?: string | null };
+
+  if (code === "ACTION_REJECTED" || code === 4001) {
+    return "Você recusou o pedido na carteira.";
+  }
+
+  if (reason) {
+    return `O contrato recusou: ${reason}.`;
+  }
+
   if (error instanceof Error) {
     return error.message;
   }

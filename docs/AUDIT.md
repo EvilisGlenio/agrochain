@@ -30,7 +30,7 @@ Os arquivos em [`test/foundry/`](../test/foundry) sorteiam ações de quatro usu
 O GitHub Actions falha se o Slither apontar algo de gravidade média ou alta. A versão atual tem só avisos baixos ou informativos, todos aceitos:
 
 - **Chamada de baixo nível em `AgroDAO.execute`:** é como a DAO executa uma proposta, e só em contratos liberados.
-- **Uso de `timestamp` no staking:** necessário para calcular o rendimento e a idade do preço.
+- **Uso de `timestamp`:** necessário para calcular o rendimento, a idade do preço e recusar colheita com data futura.
 - **Leitura com `this` em `_refreshActiveApr`:** permite tratar um preço inválido sem travar a mudança de taxa.
 - **`minStake` poderia ser `immutable`:** economia de gas, sem efeito na segurança.
 

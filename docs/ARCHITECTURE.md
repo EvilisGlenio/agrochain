@@ -21,8 +21,21 @@ Token ERC-20 (AGRO) com `ERC20Votes` e `ERC20Permit`, da OpenZeppelin.
 Token ERC-721 (ALOT). Cada lote é um item único, por isso NFT e não ERC-20.
 
 - Só quem tem `MINTER_ROLE` emite.
-- O contrato guarda o produtor (a carteira que emitiu), o tipo do produto e a data de registro.
-- Os demais dados do lote, como peso e colheita, ficam no arquivo apontado pela URI do token.
+- O contrato guarda os dados do lote: produto, descrição, peso, data da colheita, origem, código do produtor e certificação.
+- Os metadados do NFT são montados pelo próprio contrato, sem servidor nem arquivo externo.
+- Cada texto tem no máximo 160 bytes, para limitar o custo.
+
+### Caminho do lote
+
+| Etapa | Como entra |
+|---|---|
+| Colheita | Sozinha, na emissão |
+| Transporte e armazenagem | Quantas vezes for preciso |
+| Venda | Uma vez, e encerra o histórico |
+
+Cada etapa guarda local, observação, carteira e hora do registro. Só registra quem é dono do NFT ou tem `HANDLER_ROLE`, pensada para transportadoras e armazéns. Uma etapa registrada não pode ser alterada nem apagada.
+
+O app lê os lotes por um nó público, então a página abre sem carteira.
 
 ## AgroStaking
 
@@ -94,6 +107,7 @@ Os contratos usam `AccessControl` e podem ser pausados. A pausa do staking não 
 | `DEFAULT_ADMIN_ROLE` | Todos | Dar e tirar permissões |
 | `PAUSER_ROLE` | Todos | Pausar e retomar o contrato |
 | `MINTER_ROLE` | AgroToken e AgroLotNFT | Criar AGRO e emitir lotes |
+| `HANDLER_ROLE` | AgroLotNFT | Registrar etapas de lotes de outras carteiras |
 | `PARAMETER_ROLE` | AgroStaking e AgroDAO | Mudar o APR, os limites de preço e as regras de votação |
 | `TARGET_ROLE` | AgroDAO | Liberar contratos para as propostas |
 
@@ -104,4 +118,5 @@ Os contratos usam `AccessControl` e podem ser pausados. A pausa do staking não 
 - **Dependência do preço:** com o preço da Chainlink vencido, ninguém deposita até ele ser atualizado. A taxa também só muda quando alguém deposita ou chama `syncApr`.
 - **Pausa do token:** pausar o AgroToken trava todas as transferências, e com elas o saque do staking.
 - **Voto e staking:** AGRO em staking não conta como voto.
-- **Metadados do lote:** a tela de emissão usa uma URI de exemplo. Peso, colheita, código do produtor e certificação aparecem na prévia, mas ainda não são salvos.
+- **Dados declarados:** o contrato prova quem registrou e quando, não que a informação é verdadeira. Peso, origem e certificação são o que o produtor informou.
+- **Dados públicos:** o que entra no lote não pode ser apagado, por isso não deve ter dados pessoais.
