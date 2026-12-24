@@ -48,6 +48,7 @@ flowchart LR
 - **Votos:** o peso de cada voto é o saldo delegado em um bloco anterior à votação. Comprar token no meio dela não muda o resultado.
 - **Execução:** a proposta aprovada é executada pelo contrato, e só em endereços liberados antes.
 - **Preço:** o rendimento varia 10% para cima ou para baixo conforme o ETH/USD. Um preço com mais de 24 horas é recusado.
+- **Depósito protegido:** a recompensa sai de uma reserva separada, e o saque não depende do preço nem de pausa.
 
 As regras de cada contrato e os limites do MVP estão em [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -113,10 +114,10 @@ Copie o `.env.example` para `.env`, preencha a chave da carteira e os endereços
 
 | Contrato | Endereço |
 |---|---|
-| AgroToken | [`0x7205bFb3862E3370255D6c812EB9E9B9cC2A708D`](https://sepolia.etherscan.io/address/0x7205bFb3862E3370255D6c812EB9E9B9cC2A708D#code) |
-| AgroLotNFT | [`0x09886ABE143F7aF05660aeE837C9dbcaA5677386`](https://sepolia.etherscan.io/address/0x09886ABE143F7aF05660aeE837C9dbcaA5677386#code) |
-| AgroStaking | [`0x59fB33f44d4FfC7CE7b30bB6b76726Ad4aC0c0F9`](https://sepolia.etherscan.io/address/0x59fB33f44d4FfC7CE7b30bB6b76726Ad4aC0c0F9#code) |
-| AgroDAO | [`0x5272108cb932b543442A20350ABBA110E38a376d`](https://sepolia.etherscan.io/address/0x5272108cb932b543442A20350ABBA110E38a376d#code) |
+| AgroToken | [`0xB0241A4ACA4Aa36eaa49A68630e2dAD38a514a04`](https://sepolia.etherscan.io/address/0xB0241A4ACA4Aa36eaa49A68630e2dAD38a514a04#code) |
+| AgroLotNFT | [`0xbB8b25f5E6626cC13ef5C77CE6CE54Dd78a8F132`](https://sepolia.etherscan.io/address/0xbB8b25f5E6626cC13ef5C77CE6CE54Dd78a8F132#code) |
+| AgroStaking | [`0x44bcBC06E08BB6f7ec5023cA988875F3CdBE8196`](https://sepolia.etherscan.io/address/0x44bcBC06E08BB6f7ec5023cA988875F3CdBE8196#code) |
+| AgroDAO | [`0x921764a5cb266B76790E1484A7024473E778f867`](https://sepolia.etherscan.io/address/0x921764a5cb266B76790E1484A7024473E778f867#code) |
 
 Para usar esses contratos no frontend, troque os endereços no `frontend/.env.local`, com `NEXT_PUBLIC_CHAIN_ID=11155111` e `NEXT_PUBLIC_NETWORK_NAME=sepolia`. Emitir lotes neles exige autorização de quem publicou.
 
@@ -127,7 +128,8 @@ Para publicar os seus, preencha `SEPOLIA_RPC_URL` e `SEPOLIA_PRIVATE_KEY` no `.e
 | Onde | O que tem |
 |---|---|
 | [`contracts/`](contracts) | Os quatro contratos e os mocks usados nos testes |
-| [`test/`](test) | 139 testes dos contratos |
+| [`test/`](test) | 150 testes dos contratos |
+| [`test/foundry/`](test/foundry) | O harness, que tenta quebrar os contratos com ações aleatórias |
 | [`ignition/modules/`](ignition/modules) | Publicação na Sepolia e na rede local |
 | [`scripts/`](scripts) | Os comandos de terminal, com ethers.js |
 | [`frontend/`](frontend) | As telas, em Next.js |
@@ -140,7 +142,25 @@ npm run compile
 npm test
 ```
 
-O GitHub Actions roda os 139 testes a cada pull request e a cada push na `main`. Os contratos usam as bibliotecas da OpenZeppelin e passaram por análise com Slither e Mythril, sem achado crítico ou alto na lógica principal. O resultado está em [`docs/AUDIT.md`](docs/AUDIT.md). Não houve auditoria externa.
+Além dos 150 testes, um **harness** feito com Foundry sorteia milhares de sequências de depósito, saque, voto e passagem do tempo. Depois de cada ação, ele confere regras que nunca podem falhar:
+
+| Regra | Contrato |
+|---|---|
+| O saldo cobre todos os depósitos | AgroStaking |
+| Todo mundo consegue sacar o que depositou | AgroStaking |
+| Uma taxa nova não muda o que já rendeu | AgroStaking |
+| Uma proposta é executada no máximo uma vez | AgroDAO |
+| Uma proposta derrotada não volta atrás | AgroDAO |
+| Os votos não passam do total de AGRO | AgroDAO |
+
+Para rodar, instale o [Foundry](https://getfoundry.sh) e use:
+
+```bash
+git submodule update --init
+npm run test:harness
+```
+
+O GitHub Actions roda os testes, o harness, o Slither e a compilação do frontend a cada pull request e a cada push na `main`. As falhas já encontradas e corrigidas estão em [`docs/AUDIT.md`](docs/AUDIT.md). Não houve auditoria externa.
 
 ## Licença
 

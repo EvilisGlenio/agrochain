@@ -324,7 +324,7 @@ describe("AgroStaking", function () {
 
       expect(await token.balanceOf(await staking.getAddress())).to.equal(minStake);
       expect(userStake.amount).to.equal(minStake);
-      expect(userStake.lastAccrual).to.be.greaterThan(0n);
+      expect(userStake.indexPaid).to.be.greaterThan(0n);
     });
 
     it("reverts stake below the minimum", async function () {
@@ -378,7 +378,7 @@ describe("AgroStaking", function () {
       expect(userStake.amount).to.equal(minStake * 2n);
       expect(earnedBefore).to.be.greaterThan(0n);
       expect(userStake.unclaimed).to.be.greaterThanOrEqual(earnedBefore);
-      expect(userStake.lastAccrual).to.be.greaterThan(0n);
+      expect(userStake.indexPaid).to.be.greaterThan(0n);
     });
   });
 
@@ -611,6 +611,122 @@ describe("AgroStaking", function () {
     });
   });
 
+  describe("solvency and rate history", function () {
+    const day = 24 * 60 * 60;
+
+    async function deployTwoStakersFixture() {
+      const fixture = await deployAgroStakingFixture();
+      const { staking, token, user } = fixture;
+      const other = (await ethers.getSigners())[2];
+      const amount = ethers.parseUnits("10000", 18);
+
+      for (const account of [user, other]) {
+        await token.mint(account.address, amount);
+        await token.connect(account).approve(await staking.getAddress(), amount);
+        await staking.connect(account).stake(amount);
+      }
+
+      return { ...fixture, other, amount };
+    }
+
+    async function setPrice(priceFeed: { setRoundData: Function }, price: bigint) {
+      const now = await time.latest();
+      await priceFeed.setRoundData(2, price * 10n ** 8n, now, now, 2);
+    }
+
+    it("never pays rewards out of another user's deposit", async function () {
+      const { staking, token, user, other, amount } = await loadFixture(deployTwoStakersFixture);
+      const reserve = ethers.parseUnits("20000", 18);
+
+      await token.mint(await staking.getAddress(), reserve);
+      await time.increase(30 * day);
+
+      const owed = await staking.earned(user.address);
+      expect(owed).to.be.greaterThan(reserve);
+
+      await staking.connect(user).claim();
+      await staking.connect(user).unstake(amount);
+      await staking.connect(other).unstake(amount);
+
+      expect(await token.balanceOf(user.address)).to.equal(amount + reserve);
+      expect(await token.balanceOf(other.address)).to.equal(amount);
+      expect(await staking.earned(user.address)).to.be.greaterThanOrEqual(owed - reserve);
+    });
+
+    it("reverts claim when the reward reserve is empty", async function () {
+      const { staking, user } = await loadFixture(deployTwoStakersFixture);
+
+      await time.increase(day);
+
+      await expect(staking.connect(user).claim()).to.be.revertedWith("empty reward reserve");
+    });
+
+    it("allows unstake with a stale oracle, but not stake", async function () {
+      const { staking, token, user, amount, minStake } = await loadFixture(deployTwoStakersFixture);
+
+      await time.increase(2 * day);
+      await staking.connect(user).unstake(amount);
+      expect(await token.balanceOf(user.address)).to.equal(amount);
+
+      await token.connect(user).approve(await staking.getAddress(), minStake);
+      await expect(staking.connect(user).stake(minStake)).to.be.revertedWith("stale oracle");
+    });
+
+    it("does not apply a new APR to past time", async function () {
+      const { staking, user, baseAprBps } = await loadFixture(deployTwoStakersFixture);
+
+      await time.increase(30 * day);
+      const before = await staking.earned(user.address);
+      await staking.setApr(baseAprBps / 10n);
+      const after = await staking.earned(user.address);
+
+      expect(after).to.be.greaterThanOrEqual(before);
+      expect(after - before).to.be.lessThan(before / 1_000_000n);
+    });
+
+    it("does not let the price at claim time change past rewards", async function () {
+      const { staking, priceFeed, user } = await loadFixture(deployTwoStakersFixture);
+
+      await time.increase(30 * day);
+      const before = await staking.earned(user.address);
+      await setPrice(priceFeed, 3500n);
+      await staking.syncApr();
+      const after = await staking.earned(user.address);
+
+      expect(after - before).to.be.lessThan(before / 1_000_000n);
+    });
+
+    it("applies the synced price from then on", async function () {
+      const { staking, priceFeed, baseAprBps } = await loadFixture(deployTwoStakersFixture);
+
+      await setPrice(priceFeed, 1500n);
+      expect(await staking.activeAprBps()).to.equal(baseAprBps);
+
+      await expect(staking.syncApr())
+        .to.emit(staking, "ActiveAprUpdated")
+        .withArgs(baseAprBps, (baseAprBps * 90n) / 100n);
+      expect(await staking.activeAprBps()).to.equal((baseAprBps * 90n) / 100n);
+    });
+
+    it("falls back to the base APR when the rate changes with a stale oracle", async function () {
+      const { staking } = await loadFixture(deployTwoStakersFixture);
+
+      await time.increase(2 * day);
+      await staking.setApr(100_000n);
+
+      expect(await staking.activeAprBps()).to.equal(100_000n);
+      await expect(staking.syncApr()).to.be.revertedWith("stale oracle");
+    });
+
+    it("reverts an APR above the cap", async function () {
+      const { staking } = await loadFixture(deployAgroStakingFixture);
+      const cap = await staking.MAX_APR_BPS();
+
+      await staking.setApr(cap);
+      await expect(staking.setApr(cap + 1n)).to.be.revertedWith("apr too high");
+    });
+  });
+
   describe("pausing", function () {
     it("blocks stake while paused", async function () {
       const { staking, token, admin, user, minStake } = await loadFixture(deployAgroStakingFixture);
@@ -640,18 +756,16 @@ describe("AgroStaking", function () {
       await expect(staking.connect(user).claim()).to.be.revertedWithCustomError(staking, "EnforcedPause");
     });
 
-    it("blocks unstake while paused", async function () {
+    it("still allows unstake while paused", async function () {
       const { staking, token, admin, user, minStake } = await loadFixture(deployAgroStakingFixture);
 
       await token.mint(user.address, minStake);
       await token.connect(user).approve(await staking.getAddress(), minStake);
       await staking.connect(user).stake(minStake);
       await staking.connect(admin).pause();
+      await staking.connect(user).unstake(minStake);
 
-      await expect(staking.connect(user).unstake(minStake)).to.be.revertedWithCustomError(
-        staking,
-        "EnforcedPause"
-      );
+      expect(await token.balanceOf(user.address)).to.equal(minStake);
     });
 
     it("allows stake, claim, and unstake again after unpause", async function () {

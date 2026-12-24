@@ -121,7 +121,7 @@ export default function StakingPage() {
       }
 
       try {
-        currentAprBps = (await contracts.staking.currentAprBps()).toString();
+        currentAprBps = (await contracts.staking.activeAprBps()).toString();
       } catch {
         currentAprBps = "indisponível";
       }

@@ -1,12 +1,16 @@
-name: Testes dos contratos
+name: Testes
 
 on:
   push:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
+    name: Contratos
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,3 +21,39 @@ jobs:
       - run: npm ci
       - run: npx hardhat compile
       - run: npx hardhat test
+      - run: npx hardhat coverage
+
+  harness:
+    name: Harness e Slither
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
+      - run: npm ci
+      - run: forge test
+      - run: pipx install slither-analyzer==0.11.6
+      - run: slither . --compile-force-framework foundry --filter-paths "node_modules|lib/|test/|contracts/mocks" --fail-medium
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
