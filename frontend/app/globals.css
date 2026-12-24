@@ -1489,3 +1489,147 @@ body {
     flex-direction: column;
   }
 }
+
+.text-link {
+  color: var(--accent-link);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.notice--error {
+  border: 1px solid rgba(185, 28, 28, 0.25);
+  background: rgba(185, 28, 28, 0.06);
+  color: #991b1b;
+  overflow-wrap: anywhere;
+}
+
+.lot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 16px;
+}
+
+.lot-card {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.lot-card:hover {
+  border-color: var(--accent);
+}
+
+.lot-card__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.lot-card__title,
+.lot-title {
+  overflow-wrap: anywhere;
+}
+
+.lot-card__title {
+  margin: 4px 0 0;
+  font-size: 1.25rem;
+}
+
+.lot-card__title::first-letter,
+.lot-title::first-letter {
+  text-transform: uppercase;
+}
+
+.lot-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.lot-column {
+  display: grid;
+  gap: 20px;
+}
+
+.lot-facts {
+  margin: 0;
+}
+
+.lot-more {
+  justify-self: center;
+}
+
+.mint-form-grid .field-stack {
+  margin-top: 0;
+}
+
+.lot-facts dt {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.lot-facts dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.lot-qr {
+  display: grid;
+  justify-items: center;
+}
+
+.timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.timeline__item {
+  position: relative;
+  padding: 0 0 24px 28px;
+  border-left: 2px solid var(--accent-strong);
+  overflow-wrap: anywhere;
+}
+
+.timeline__item:last-child {
+  padding-bottom: 0;
+  border-left-color: transparent;
+}
+
+.timeline__item::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: -8px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.timeline__item p {
+  margin: 4px 0 0;
+}
+
+@media (max-width: 800px) {
+  .lot-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lot-facts .preview-row {
+    gap: 2px;
+    padding: 8px 0;
+  }
+
+  .lot-facts dd {
+    text-align: left;
+  }
+}

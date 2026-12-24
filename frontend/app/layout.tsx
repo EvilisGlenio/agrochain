@@ -10,7 +10,8 @@ export const metadata: Metadata = {
 
 const navItems = [
   { href: "/", label: "Painel" },
-  { href: "/mint", label: "Lotes" },
+  { href: "/lotes", label: "Lotes" },
+  { href: "/mint", label: "Emitir" },
   { href: "/staking", label: "Recompensas" },
   { href: "/governanca", label: "Governança" },
 ];

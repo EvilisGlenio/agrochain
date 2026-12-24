@@ -1,84 +1,100 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { CalendarDays, Loader2, ShieldCheck, Sprout, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getNftContract, getMissingAddressKeys } from "@/lib/contracts";
+import { contractAddresses, getNftContract } from "@/lib/contracts";
+import { canMint, formatHarvestDate, formatWeight, shortAddress, textFits } from "@/lib/lots";
+import { networkLabel } from "@/lib/network";
 import { useHasWallet } from "@/lib/use-has-wallet";
-import { connectWallet, getBrowserProvider, getWalletErrorMessage } from "@/lib/web3";
+import { connectOnRightNetwork, getWalletErrorMessage } from "@/lib/web3";
 
 const productOptions = [
   { value: "soja", label: "Soja", icon: "🌾" },
-  { value: "cafe", label: "Cafe", icon: "☕" },
+  { value: "café", label: "Café", icon: "☕" },
   { value: "cacau", label: "Cacau", icon: "🍫" },
   { value: "queijo", label: "Queijo", icon: "🧀" },
   { value: "milho", label: "Milho", icon: "🌽" },
   { value: "outro", label: "Outro", icon: "+" },
 ];
 
+const emptyForm = {
+  description: "",
+  weightKg: "",
+  harvestDate: "",
+  origin: "",
+  producerCode: "",
+  certification: "",
+};
+
+type FormField = keyof typeof emptyForm;
+
 export default function MintPage() {
-  const [address, setAddress] = useState<string>("");
-  const [tokenUri, setTokenUri] = useState("https://example.com/metadata/lote-1.json");
+  const hasWallet = useHasWallet();
+  const [address, setAddress] = useState("");
+  const [isMinter, setIsMinter] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState("soja");
   const [customProduct, setCustomProduct] = useState("");
-  const [productDescription, setProductDescription] = useState("");
-  const [estimatedWeight, setEstimatedWeight] = useState("");
-  const [harvestDate, setHarvestDate] = useState("");
-  const [producerCode, setProducerCode] = useState("");
-  const [certification, setCertification] = useState("");
-  const [txHash, setTxHash] = useState<string>("");
-  const [error, setError] = useState<string>("");
+  const [form, setForm] = useState(emptyForm);
+  const [mintedId, setMintedId] = useState<number | null>(null);
+  const [error, setError] = useState("");
   const [isConnecting, setIsConnecting] = useState(false);
-  const hasWallet = useHasWallet();
   const [isMinting, setIsMinting] = useState(false);
 
-  const missingAddressKeys = getMissingAddressKeys();
-  const hasSuccess = Boolean(txHash) && !error;
-  const resolvedProductType = selectedProduct === "outro" ? customProduct.trim() : selectedProduct;
-  const isUriValid = /^(https?:\/\/|ipfs:\/\/).+/i.test(tokenUri.trim());
-  const isJsonHint = /\.json($|\?)/i.test(tokenUri.trim()) || tokenUri.trim().includes("metadata");
-  const hasDetailsReady = Boolean(resolvedProductType.trim() && tokenUri.trim() && estimatedWeight.trim() && harvestDate.trim());
-  const isMintReady = Boolean(address && missingAddressKeys.length === 0 && isUriValid && resolvedProductType.trim());
+  const today = new Date().toLocaleDateString("en-CA");
+  const productType = selectedProduct === "outro" ? customProduct.trim() : selectedProduct;
+  const weightKg = /^[1-9]\d{0,14}$/.test(form.weightKg.trim()) ? Number(form.weightKg) : 0;
+  const harvestedAt = form.harvestDate && form.harvestDate <= today ? Date.parse(`${form.harvestDate}T00:00:00Z`) / 1000 : 0;
+  const textsFit = [productType, form.description, form.origin, form.producerCode, form.certification].every(textFits);
+  const isFormReady = Boolean(productType && form.origin.trim() && weightKg && harvestedAt && textsFit);
 
   const statusItems = [
     {
+      tone: contractAddresses.nft ? "success" : "pending",
+      title: "Contrato de lotes",
+      detail: contractAddresses.nft ? `Configurado na ${networkLabel}.` : "Falta configurar NEXT_PUBLIC_AGRO_NFT.",
+    },
+    {
       tone: address ? "success" : "pending",
-      title: "Carteira conectada",
-      detail: address || "Conecte a carteira para liberar a emissão.",
+      title: "Carteira",
+      detail: address || "Conecte a carteira para emitir.",
     },
     {
-      tone: missingAddressKeys.length === 0 ? "success" : "pending",
-      title: "Contratos prontos",
-      detail:
-        missingAddressKeys.length === 0
-          ? "MINTER_ROLE confirmado e enderecos configurados."
-          : `Faltam enderecos: ${missingAddressKeys.join(", ")}`,
+      tone: isMinter ? "success" : address ? "warning" : "pending",
+      title: "Permissão para emitir",
+      detail: isMinter
+        ? "Confirmada no contrato."
+        : address
+          ? "Esta carteira não pode emitir. Peça a permissão a quem publicou o contrato."
+          : "Verificada depois de conectar.",
     },
     {
-      tone: hasDetailsReady ? "warning" : "pending",
-      title: "Aguardando preenchimento",
-      detail: hasDetailsReady
-        ? "Campos essenciais preenchidos. Revise preview e URI antes de emitir."
-        : "Peso, data de colheita e URI ajudam a enriquecer os metadados do lote.",
-    },
-    {
-      tone: hasSuccess ? "success" : isMinting ? "warning" : "pending",
-      title: "Transação",
-      detail: hasSuccess ? "NFT emitido com sucesso em Sepolia." : isMinting ? "Confirmação pendente na carteira e na rede." : "Nenhuma transação enviada ainda.",
+      tone: isFormReady ? "success" : "pending",
+      title: "Dados do lote",
+      detail: isFormReady
+        ? "Tudo preenchido."
+        : textsFit
+          ? "Preencha produto, origem, peso em kg inteiros e uma data de colheita que já passou."
+          : "Um dos textos está longo demais. O limite é de 160 letras, e as com acento contam em dobro.",
     },
   ] as const;
 
+  function updateField(field: FormField, value: string) {
+    setForm((current) => ({ ...current, [field]: value }));
+  }
+
   async function handleConnect() {
     setError("");
-    setTxHash("");
     setIsConnecting(true);
 
     try {
-      const { address: connectedAddress } = await connectWallet();
-      setAddress(connectedAddress);
+      const connection = await connectOnRightNetwork();
+      setAddress(connection.address);
+      setIsMinter(await canMint(connection.address));
     } catch (connectError) {
       setError(getWalletErrorMessage(connectError));
     } finally {
@@ -88,19 +104,28 @@ export default function MintPage() {
 
   async function handleMint() {
     setError("");
-    setTxHash("");
+    setMintedId(null);
     setIsMinting(true);
 
     try {
-      const provider = getBrowserProvider();
-      const signer = await provider.getSigner();
+      const { signer } = await connectOnRightNetwork();
       const nft = getNftContract(signer);
-
-      const tx = await nft.mintLot(tokenUri, resolvedProductType);
+      const tx = await nft.mintLot({
+        productType,
+        description: form.description.trim(),
+        weightKg,
+        harvestedAt,
+        origin: form.origin.trim(),
+        producerCode: form.producerCode.trim(),
+        certification: form.certification.trim(),
+      });
       const receipt = await tx.wait();
+      const minted = receipt.logs
+        .map((log: { topics: string[]; data: string }) => nft.interface.parseLog(log))
+        .find((log: { name: string } | null) => log?.name === "LotMinted");
 
-      setAddress(await signer.getAddress());
-      setTxHash(receipt?.hash ?? tx.hash);
+      setMintedId(Number(minted.args.tokenId));
+      setForm(emptyForm);
     } catch (mintError) {
       setError(getWalletErrorMessage(mintError));
     } finally {
@@ -112,15 +137,15 @@ export default function MintPage() {
     <div className="mint-layout">
       <div className="mint-main">
         <section className="mint-header">
-          <p className="mint-breadcrumb">AgroChain <span>›</span> Lotes <span>›</span> Emitir NFT</p>
+          <p className="mint-breadcrumb"><Link href="/lotes">Lotes</Link> <span>›</span> Emitir</p>
           <div className="mint-header__row">
             <div>
-              <h1 className="mint-title">Emitir NFT de lote</h1>
-              <p className="mint-subtitle">Registre um lote agrícola como NFT na rede Sepolia com metadados ricos e revisão visual antes do mint.</p>
+              <h1 className="mint-title">Emitir um lote</h1>
+              <p className="mint-subtitle">Os dados ficam gravados no contrato, e o lote ganha uma página pública com QR code.</p>
             </div>
             <div className="mint-wallet-pill">
               <Wallet size={16} />
-              {address ? `${address.slice(0, 6)}...${address.slice(-4)}` : "Carteira não conectada"}
+              {address ? `${shortAddress(address)} · ${networkLabel}` : "Carteira não conectada"}
             </div>
           </div>
         </section>
@@ -128,8 +153,8 @@ export default function MintPage() {
         <div className="mint-grid">
           <Card className="mint-card mint-card--wide">
             <CardHeader>
-              <CardTitle>Tipo do produto</CardTitle>
-              <CardDescription>Selecione a categoria principal do lote para manter consistência nos metadados on-chain.</CardDescription>
+              <CardTitle>Produto</CardTitle>
+              <CardDescription>Escolha a categoria e descreva o lote.</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="chip-group">
@@ -138,6 +163,7 @@ export default function MintPage() {
                     key={option.value}
                     type="button"
                     className={`select-chip${selectedProduct === option.value ? " select-chip--active" : ""}`}
+                    aria-pressed={selectedProduct === option.value}
                     onClick={() => setSelectedProduct(option.value)}
                   >
                     <span>{option.icon}</span>
@@ -148,24 +174,23 @@ export default function MintPage() {
 
               {selectedProduct === "outro" ? (
                 <div className="field-stack">
-                  <Label htmlFor="custom-product">Categoria personalizada</Label>
+                  <Label htmlFor="custom-product">Qual produto?</Label>
                   <Input
                     id="custom-product"
                     value={customProduct}
                     onChange={(event) => setCustomProduct(event.target.value)}
-                    placeholder="Ex.: mel, pimenta, algodao"
+                    placeholder="Ex.: mel, pimenta, algodão"
                   />
                 </div>
               ) : null}
 
               <div className="field-stack">
-                <Label htmlFor="product-description">Descrição do produto</Label>
-                <p className="field-hint">Adicione variedade, safra ou detalhe comercial do lote.</p>
+                <Label htmlFor="description">Descrição (opcional)</Label>
                 <Input
-                  id="product-description"
-                  value={productDescription}
-                  onChange={(event) => setProductDescription(event.target.value)}
-                  placeholder="Ex.: Soja transgenica - safra 2025"
+                  id="description"
+                  value={form.description}
+                  onChange={(event) => updateField("description", event.target.value)}
+                  placeholder="Ex.: variedade, safra ou detalhe comercial"
                 />
               </div>
             </CardContent>
@@ -173,8 +198,8 @@ export default function MintPage() {
 
           <Card className="mint-card mint-card--preview">
             <CardHeader>
-              <CardTitle>Preview do NFT</CardTitle>
-              <CardDescription>Veja como o lote será apresentado antes de assinar a transação.</CardDescription>
+              <CardTitle>Prévia</CardTitle>
+              <CardDescription>É isto que será gravado.</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="nft-preview">
@@ -182,29 +207,90 @@ export default function MintPage() {
                   <Sprout size={18} />
                 </div>
                 <div className="nft-preview__content">
-                  <strong>Lote {resolvedProductType || "Produto"} #{hasSuccess ? "emitido" : "--"}</strong>
-                  <p className="card__description">Token ID será gerado no mint</p>
+                  <strong>{productType || "Produto"}</strong>
+                  <p className="card__description">O número do lote sai na emissão</p>
                 </div>
               </div>
 
               <div className="preview-meta">
-                <PreviewRow label="Produto" value={resolvedProductType || "Não definido"} />
-                <PreviewRow label="Rede" value="Sepolia Testnet" />
-                <PreviewRow label="Minter" value={address || "A conectar"} breakAll />
-                <PreviewRow label="URI" value={tokenUri || "A preencher"} tone={isUriValid ? "success" : "muted"} breakAll />
-                <PreviewRow label="Peso" value={estimatedWeight ? `${estimatedWeight} kg` : "A definir"} />
-                <PreviewRow label="Colheita" value={harvestDate || "A definir"} />
-                <PreviewRow label="Certificação" value={certification || "Não informada"} />
+                <PreviewRow label="Origem" value={form.origin.trim() || "A preencher"} />
+                <PreviewRow label="Peso" value={weightKg ? formatWeight(weightKg) : "A preencher"} />
+                <PreviewRow label="Colheita" value={harvestedAt ? formatHarvestDate(harvestedAt) : "A preencher"} />
+                <PreviewRow label="Produtor" value={form.producerCode.trim() || "Não informado"} />
+                <PreviewRow label="Certificação" value={form.certification.trim() || "Não informada"} />
               </div>
+            </CardContent>
+          </Card>
 
-              <p className="field-hint">Preencha os campos para enriquecer os metadados e revisar tudo antes da confirmação.</p>
+          <Card className="mint-card mint-card--wide">
+            <CardHeader>
+              <CardTitle>Dados do lote</CardTitle>
+              <CardDescription>Tudo aqui fica público e não pode ser apagado. Não coloque CPF nem outros dados pessoais.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="mint-form-grid">
+                <div className="field-stack">
+                  <Label htmlFor="origin">Origem</Label>
+                  <Input
+                    id="origin"
+                    value={form.origin}
+                    onChange={(event) => updateField("origin", event.target.value)}
+                    placeholder="Ex.: Mossoró, RN"
+                  />
+                </div>
+
+                <div className="field-stack">
+                  <Label htmlFor="weight">Peso (kg)</Label>
+                  <Input
+                    id="weight"
+                    inputMode="numeric"
+                    value={form.weightKg}
+                    onChange={(event) => updateField("weightKg", event.target.value)}
+                    placeholder="Ex.: 2500"
+                  />
+                </div>
+
+                <div className="field-stack">
+                  <Label htmlFor="harvest-date">Data da colheita</Label>
+                  <div className="input-with-icon">
+                    <Input
+                      id="harvest-date"
+                      type="date"
+                      max={today}
+                      value={form.harvestDate}
+                      onChange={(event) => updateField("harvestDate", event.target.value)}
+                    />
+                    <CalendarDays size={16} />
+                  </div>
+                </div>
+
+                <div className="field-stack">
+                  <Label htmlFor="producer-code">Código do produtor (opcional)</Label>
+                  <Input
+                    id="producer-code"
+                    value={form.producerCode}
+                    onChange={(event) => updateField("producerCode", event.target.value)}
+                    placeholder="Ex.: PROD-00182"
+                  />
+                </div>
+
+                <div className="field-stack">
+                  <Label htmlFor="certification">Certificação (opcional)</Label>
+                  <Input
+                    id="certification"
+                    value={form.certification}
+                    onChange={(event) => updateField("certification", event.target.value)}
+                    placeholder="Ex.: Orgânico, Fair Trade"
+                  />
+                </div>
+              </div>
             </CardContent>
           </Card>
 
           <Card className="mint-card mint-card--status">
             <CardHeader>
-              <CardTitle>Status da emissão</CardTitle>
-              <CardDescription>O painel reflete o que já está pronto e o que ainda falta revisar antes do mint.</CardDescription>
+              <CardTitle>Emissão</CardTitle>
+              <CardDescription>O que já está pronto e o que falta.</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="status-checklist">
@@ -213,140 +299,29 @@ export default function MintPage() {
                     <span className={`status-dot status-dot--${item.tone}`} />
                     <div>
                       <strong>{item.title}</strong>
-                      <p className="card__description">{item.detail}</p>
+                      <p className="card__description" style={{ overflowWrap: "anywhere" }}>{item.detail}</p>
                     </div>
                   </div>
                 ))}
               </div>
 
-              {hasSuccess ? (
-                <div className="notice notice--success">
-                  NFT emitido com sucesso. O proximo passo natural da demo e mostrar staking com AGRO.
+              {mintedId !== null ? (
+                <div className="notice notice--success" role="status">
+                  Lote #{mintedId} emitido. <Link href={`/lotes/${mintedId}`} className="text-link">Abrir a página do lote</Link>
                 </div>
               ) : null}
-
-              <div className="gas-box">
-                <strong>Taxa estimada de gas</strong>
-                <p className="card__description">~0.001 ETH em testnet. Gratuito em Sepolia com faucet.</p>
-              </div>
+              {error ? <div className="notice notice--error" role="alert">{error}</div> : null}
+              {!hasWallet ? <p className="field-hint">Para emitir, instale a MetaMask. Ver os lotes não exige carteira.</p> : null}
 
               <div className="mint-actions">
                 <Button onClick={handleConnect} variant="secondary" disabled={isConnecting || !hasWallet}>
                   {isConnecting ? <Loader2 size={16} className="animate-spin" /> : <Wallet size={16} />}
                   {address ? "Carteira conectada" : "Conectar carteira"}
                 </Button>
-
-                <Button
-                  onClick={handleMint}
-                  disabled={isMinting || !isMintReady}
-                  size="lg"
-                >
+                <Button onClick={handleMint} disabled={isMinting || !isMinter || !isFormReady} size="lg">
                   {isMinting ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={16} />}
-                  Prosseguir para emissão
+                  {isMinting ? "Emitindo..." : "Emitir lote"}
                 </Button>
-
-                <p className="field-hint">Você revisará os dados no próprio preview antes de confirmar a assinatura no MetaMask.</p>
-              </div>
-
-              <div style={{ display: "grid", gap: 12 }}>
-                <StatusRow label="Carteira" value={address || "Não conectada"} />
-                <StatusRow
-                  label="Contratos configurados"
-                  value={
-                    missingAddressKeys.length === 0
-                      ? "Todos os endereços necessários estão configurados."
-                      : `Valores NEXT_PUBLIC ausentes para: ${missingAddressKeys.join(", ")}`
-                  }
-                />
-                <StatusRow label="Última transação" value={txHash || "Nenhuma emissão enviada ainda"} breakAll />
-                <StatusRow label="Erro" value={error || "Sem erros"} tone={error ? "error" : "muted"} breakAll />
-                <StatusRow
-                  label="Próximo passo"
-                  value={
-                    hasSuccess
-                      ? "Abra a página de recompensas para fazer staking de AGRO e continuar a narrativa da demo."
-                      : isMintReady
-                        ? "Tudo pronto para emitir. Revise o preview e confirme a assinatura na carteira."
-                        : "Conecte uma carteira com permissão de mint, complete os detalhes do lote e revise a URI antes de emitir."
-                  }
-                />
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* <Card className="mint-card mint-card--wide">
-            <CardHeader>
-              <CardTitle>URI dos metadados</CardTitle>
-              <CardDescription>Use um link IPFS ou JSON publico com os atributos do lote.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="field-stack">
-                <div className="field-inline-header">
-                  <Label htmlFor="token-uri">URI do token</Label>
-                  <span className="hint-pill">Formato recomendado: JSON publico</span>
-                </div>
-                <Input
-                  id="token-uri"
-                  value={tokenUri}
-                  onChange={(event) => setTokenUri(event.target.value)}
-                  placeholder="https://example.com/metadata/lote-1.json"
-                />
-                <p className={`validation-text${isUriValid ? " validation-text--success" : " validation-text--warning"}`}>
-                  {isUriValid ? `Formato valido ${isJsonHint ? "e compativel com metadata JSON" : "detectado"}.` : "Use uma URI iniciando com https:// ou ipfs://."}
-                </p>
-              </div>
-
-              <div className="helper-box">
-                <strong>Campos sugeridos no JSON</strong>
-                <p className="card__description">`name`, `origin`, `weight_kg`, `harvest_date`, `producer_code`, `certification`</p>
-              </div>
-            </CardContent>
-          </Card> */}
-
-          <Card className="mint-card mint-card--wide">
-            <CardHeader>
-              <CardTitle>Dados do lote</CardTitle>
-              <CardDescription>Esses campos ajudam a preparar metadados mais ricos para o NFT.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="mint-form-grid">
-                <div className="field-stack">
-                  <Label htmlFor="estimated-weight">Peso estimado (kg)</Label>
-                  <Input
-                    id="estimated-weight"
-                    value={estimatedWeight}
-                    onChange={(event) => setEstimatedWeight(event.target.value)}
-                    placeholder="Ex.: 2500"
-                  />
-                </div>
-
-                <div className="field-stack">
-                  <Label htmlFor="harvest-date">Data de colheita</Label>
-                  <div className="input-with-icon">
-                    <Input id="harvest-date" type="date" value={harvestDate} onChange={(event) => setHarvestDate(event.target.value)} />
-                    <CalendarDays size={16} />
-                  </div>
-                </div>
-
-                <div className="field-stack">
-                  <Label htmlFor="producer-code">Codigo do produtor</Label>
-                  <Input
-                    id="producer-code"
-                    value={producerCode}
-                    onChange={(event) => setProducerCode(event.target.value)}
-                    placeholder="Ex.: PROD-00182"
-                  />
-                </div>
-
-                <div className="field-stack">
-                  <Label htmlFor="certification">Certificação</Label>
-                  <Input
-                    id="certification"
-                    value={certification}
-                    onChange={(event) => setCertification(event.target.value)}
-                    placeholder="Ex.: Organico, Rainforest, Fair Trade"
-                  />
-                </div>
               </div>
             </CardContent>
           </Card>
@@ -356,51 +331,11 @@ export default function MintPage() {
   );
 }
 
-function PreviewRow({
-  label,
-  value,
-  tone = "muted",
-  breakAll = false,
-}: {
-  label: string;
-  value: string;
-  tone?: "muted" | "success";
-  breakAll?: boolean;
-}) {
+function PreviewRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="preview-row">
       <span>{label}</span>
-      <strong className={tone === "success" ? "text-success" : undefined} style={{ overflowWrap: breakAll ? "anywhere" : undefined }}>
-        {value}
-      </strong>
-    </div>
-  );
-}
-
-function StatusRow({
-  label,
-  value,
-  tone = "muted",
-  breakAll = false,
-}: {
-  label: string;
-  value: string;
-  tone?: "muted" | "error";
-  breakAll?: boolean;
-}) {
-  return (
-    <div>
-      <Label>{label}</Label>
-      <p
-        className="card__description"
-        style={{
-          marginTop: 6,
-          color: tone === "error" ? "#fda4af" : undefined,
-          overflowWrap: breakAll ? "anywhere" : undefined,
-        }}
-      >
-        {value}
-      </p>
+      <strong style={{ overflowWrap: "anywhere" }}>{value}</strong>
     </div>
   );
 }

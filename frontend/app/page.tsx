@@ -31,9 +31,9 @@ const sections = [
     eyebrow: "Rastreabilidade",
     title: "Transforme lotes agro em registros digitais rastreáveis.",
     description:
-      "A emissão do NFT registra o lote agro com URI e tipo de produto, criando uma camada auditável para procedência e organização da produção.",
-    cta: "Emitir NFT",
-    href: "/mint",
+      "Cada lote guarda origem, peso, colheita e certificação, e ganha uma página pública com o caminho da colheita à venda.",
+    cta: "Ver lotes",
+    href: "/lotes",
   },
   {
     eyebrow: "Incentivos",
@@ -66,7 +66,7 @@ const steps = [
     title: "Emita um NFT de lote",
     description: "Transforme um lote agro em um registro digital único, com metadados públicos e rastreabilidade verificável em blockchain.",
     href: "/mint",
-    cta: "Ir para lotes",
+    cta: "Emitir um lote",
   },
   {
     index: "02",
@@ -96,8 +96,8 @@ export default function HomePage() {
         </p>
 
         <div className="hero__actions">
-          <Link href="/mint" className="card__link">
-            Começar demonstração
+          <Link href="/lotes" className="card__link">
+            Ver os lotes
           </Link>
           <Link href="/governanca" className="hero__link">
             Explorar governança

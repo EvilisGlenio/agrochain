@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-2f8f1f" alt="Licença MIT"></a>
 </p>
 
-O **AgroChain** registra lotes de produção agrícola em blockchain. Cada lote vira um NFT, com o produto, o produtor e a data de registro. Quem tem o token AGRO pode deixá-lo em staking para ganhar recompensa e votar em mudanças, como a taxa desse rendimento.
+O **AgroChain** registra lotes de produção agrícola em blockchain. Cada lote vira um NFT e ganha uma página pública, com QR code e o caminho da colheita à venda. Quem tem o token AGRO pode deixá-lo em staking para ganhar recompensa e votar em mudanças, como a taxa desse rendimento.
 
 É um projeto acadêmico, um MVP feito para rodar em rede de testes.
 
@@ -18,8 +18,8 @@ O **AgroChain** registra lotes de produção agrícola em blockchain. Cada lote 
 
 | Painel | Lotes |
 |:---:|:---:|
-| <img src="docs/img/painel.png" alt="Tela inicial do AgroChain" width="420"> | <img src="docs/img/lotes.png" alt="Tela de emissão do NFT de um lote" width="420"> |
-| Apresenta o projeto e mostra se os contratos estão configurados | Escolha do produto e prévia do NFT antes de assinar |
+| <img src="docs/img/painel.png" alt="Tela inicial do AgroChain" width="420"> | <img src="docs/img/lotes.png" alt="Página pública de um lote, com a linha do tempo, os dados e o QR code" width="420"> |
+| Apresenta o projeto e mostra se os contratos estão configurados | Página de um lote, que abre sem carteira |
 
 | Recompensas | Governança |
 |:---:|:---:|
@@ -44,7 +44,8 @@ flowchart LR
     O["Chainlink<br>ETH/USD"] -->|"preço"| S
 ```
 
-- **Lotes:** só carteiras autorizadas emitem um lote.
+- **Lotes:** só carteiras autorizadas emitem. Origem, peso, colheita e certificação ficam no contrato, sem depender de servidor.
+- **Caminho do lote:** o dono e carteiras autorizadas registram transporte, armazenagem e venda. A venda encerra o histórico.
 - **Votos:** o peso de cada voto é o saldo delegado em um bloco anterior à votação. Comprar token no meio dela não muda o resultado.
 - **Execução:** a proposta aprovada é executada pelo contrato, e só em endereços liberados antes.
 - **Preço:** o rendimento varia 10% para cima ou para baixo conforme o ETH/USD. Um preço com mais de 24 horas é recusado.
@@ -108,7 +109,7 @@ Copie o `.env.example` para `.env`, preencha a chave da carteira e os endereços
 | `npx ts-node scripts/propose-set-apr.ts` | Propõe uma nova taxa de rendimento |
 | `npx ts-node scripts/vote.ts` | Vota em uma proposta |
 | `npx ts-node scripts/execute.ts` | Executa uma proposta aprovada |
-| `npx ts-node scripts/grant-nft-minter.ts <carteira>` | Autoriza outra carteira a emitir lotes |
+| `npx ts-node scripts/grant-nft-minter.ts <carteira>` | Autoriza outra carteira a emitir lotes. Com `handler` no fim, autoriza a registrar etapas |
 
 ## Contratos na Sepolia
 
@@ -119,6 +120,8 @@ Copie o `.env.example` para `.env`, preencha a chave da carteira e os endereços
 | AgroStaking | [`0x44bcBC06E08BB6f7ec5023cA988875F3CdBE8196`](https://sepolia.etherscan.io/address/0x44bcBC06E08BB6f7ec5023cA988875F3CdBE8196#code) |
 | AgroDAO | [`0x921764a5cb266B76790E1484A7024473E778f867`](https://sepolia.etherscan.io/address/0x921764a5cb266B76790E1484A7024473E778f867#code) |
 
+> O `AgroLotNFT` acima ainda é a versão sem os dados e o caminho do lote. Para usar as telas de lotes, publique a nova com `npm run deploy:lot:sepolia`.
+
 Para usar esses contratos no frontend, troque os endereços no `frontend/.env.local`, com `NEXT_PUBLIC_CHAIN_ID=11155111` e `NEXT_PUBLIC_NETWORK_NAME=sepolia`. Emitir lotes neles exige autorização de quem publicou.
 
 Para publicar os seus, preencha `SEPOLIA_RPC_URL` e `SEPOLIA_PRIVATE_KEY` no `.env` e rode `npm run deploy:sepolia`.
@@ -128,7 +131,7 @@ Para publicar os seus, preencha `SEPOLIA_RPC_URL` e `SEPOLIA_PRIVATE_KEY` no `.e
 | Onde | O que tem |
 |---|---|
 | [`contracts/`](contracts) | Os quatro contratos e os mocks usados nos testes |
-| [`test/`](test) | 150 testes dos contratos |
+| [`test/`](test) | 159 testes dos contratos |
 | [`test/foundry/`](test/foundry) | O harness, que tenta quebrar os contratos com ações aleatórias |
 | [`ignition/modules/`](ignition/modules) | Publicação na Sepolia e na rede local |
 | [`scripts/`](scripts) | Os comandos de terminal, com ethers.js |
@@ -142,7 +145,7 @@ npm run compile
 npm test
 ```
 
-Além dos 150 testes, um **harness** feito com Foundry sorteia milhares de sequências de depósito, saque, voto e passagem do tempo. Depois de cada ação, ele confere regras que nunca podem falhar:
+Além dos 159 testes, um **harness** feito com Foundry sorteia milhares de sequências de depósito, saque, voto e passagem do tempo. Depois de cada ação, ele confere regras que nunca podem falhar:
 
 | Regra | Contrato |
 |---|---|
