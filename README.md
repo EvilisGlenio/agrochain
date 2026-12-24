@@ -116,11 +116,9 @@ Copie o `.env.example` para `.env`, preencha a chave da carteira e os endereços
 | Contrato | Endereço |
 |---|---|
 | AgroToken | [`0xB0241A4ACA4Aa36eaa49A68630e2dAD38a514a04`](https://sepolia.etherscan.io/address/0xB0241A4ACA4Aa36eaa49A68630e2dAD38a514a04#code) |
-| AgroLotNFT | [`0xbB8b25f5E6626cC13ef5C77CE6CE54Dd78a8F132`](https://sepolia.etherscan.io/address/0xbB8b25f5E6626cC13ef5C77CE6CE54Dd78a8F132#code) |
+| AgroLotNFT | [`0x44F48Bc1B924DD43e0c61D4C04472cb8eA5409a6`](https://sepolia.etherscan.io/address/0x44F48Bc1B924DD43e0c61D4C04472cb8eA5409a6#code) |
 | AgroStaking | [`0x44bcBC06E08BB6f7ec5023cA988875F3CdBE8196`](https://sepolia.etherscan.io/address/0x44bcBC06E08BB6f7ec5023cA988875F3CdBE8196#code) |
 | AgroDAO | [`0x921764a5cb266B76790E1484A7024473E778f867`](https://sepolia.etherscan.io/address/0x921764a5cb266B76790E1484A7024473E778f867#code) |
-
-> O `AgroLotNFT` acima ainda é a versão sem os dados e o caminho do lote. Para usar as telas de lotes, publique a nova com `npm run deploy:lot:sepolia`.
 
 Para usar esses contratos no frontend, troque os endereços no `frontend/.env.local`, com `NEXT_PUBLIC_CHAIN_ID=11155111` e `NEXT_PUBLIC_NETWORK_NAME=sepolia`. Emitir lotes neles exige autorização de quem publicou.
 
