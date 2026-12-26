@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getNftContract } from "@/lib/contracts";
 import { LotDetails, canRecord, recordableStages, stageLabels, textFits } from "@/lib/lots";
+import { waitForPublicBlock } from "@/lib/network";
 import { useHasWallet } from "@/lib/use-has-wallet";
 import { connectOnRightNetwork, getWalletErrorMessage } from "@/lib/web3";
 
@@ -47,7 +48,8 @@ export function LotEventForm({ lot, onRecorded }: { lot: LotDetails; onRecorded:
     run(async () => {
       const { signer } = await connectOnRightNetwork();
       const tx = await getNftContract(signer).addEvent(lot.id, stage, location.trim(), note.trim());
-      await tx.wait();
+      const receipt = await tx.wait();
+      await waitForPublicBlock(receipt.blockNumber);
       setLocation("");
       setNote("");
       await onRecorded();

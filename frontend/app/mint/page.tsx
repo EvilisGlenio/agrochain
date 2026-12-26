@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { contractAddresses, getNftContract } from "@/lib/contracts";
 import { canMint, formatHarvestDate, formatWeight, shortAddress, textFits } from "@/lib/lots";
-import { networkLabel } from "@/lib/network";
+import { networkLabel, waitForPublicBlock } from "@/lib/network";
 import { useHasWallet } from "@/lib/use-has-wallet";
 import { connectOnRightNetwork, getWalletErrorMessage } from "@/lib/web3";
 
@@ -120,6 +120,7 @@ export default function MintPage() {
         certification: form.certification.trim(),
       });
       const receipt = await tx.wait();
+      await waitForPublicBlock(receipt.blockNumber);
       const minted = receipt.logs
         .map((log: { topics: string[]; data: string }) => nft.interface.parseLog(log))
         .find((log: { name: string } | null) => log?.name === "LotMinted");

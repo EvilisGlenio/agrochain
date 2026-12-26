@@ -1,58 +1,55 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ethers } from "ethers";
 import { Loader2, Vote, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getMissingAddressKeys, getReadContracts, getWriteContracts } from "@/lib/contracts";
+import { WalletPill } from "@/components/wallet-pill";
 import { formatAprPercent, percentToBps } from "@/lib/apr";
+import { contractAddresses, getContracts, getMissingAddressKeys } from "@/lib/contracts";
+import { shortAddress } from "@/lib/lots";
+import { LOCAL_CHAIN_ID, chainId, getPublicProvider, networkLabel, waitForPublicBlock } from "@/lib/network";
 import { useHasWallet } from "@/lib/use-has-wallet";
-import { connectWallet, getBrowserProvider, getConnectedWallet, getWalletErrorMessage, hasEthereum } from "@/lib/web3";
+import { connectOnRightNetwork, getConnectedAddress, getWalletErrorMessage } from "@/lib/web3";
 
-type ProposalStateKey = "unknown" | "pending" | "active" | "defeated" | "succeeded" | "executed" | "expired";
+type ProposalState = "unknown" | "pending" | "active" | "defeated" | "succeeded" | "executed" | "expired";
 
-type GovernanceSnapshot = {
-  address: string;
+type Dao = {
   proposalCount: number;
   currentBlock: number;
   quorumVotes: number;
   proposalThreshold: number;
-  votingPower: number;
-  currentAprBps: number;
+  aprBps: number;
 };
 
-type ProposalCardData = {
+type Voter = {
+  address: string;
+  balance: number;
+  votingPower: number;
+  delegate: string;
+};
+
+type Proposal = {
   id: number;
   title: string;
-  description: string;
-  state: ProposalStateKey;
+  state: ProposalState;
   snapshotBlock: number;
   deadlineBlock: number;
   forVotes: number;
   againstVotes: number;
-  hasVoted: boolean;
-  executed: boolean;
   quorumVotes: number;
-  quorumReached: boolean;
+  hasVoted: boolean;
+  /** Peso do voto da carteira nesta proposta, contado no bloco em que a votação abriu. */
+  voteWeight: number;
 };
 
-const emptySnapshot: GovernanceSnapshot = {
-  address: "",
-  proposalCount: 0,
-  currentBlock: 0,
-  quorumVotes: 0,
-  proposalThreshold: 0,
-  votingPower: 0,
-  currentAprBps: 0,
-};
+// A ordem é a mesma do enum ProposalState do contrato.
+const proposalStates: ProposalState[] = ["unknown", "pending", "active", "defeated", "succeeded", "executed", "expired"];
 
-const LOCAL_CHAIN_ID = "31337";
-
-const stateLabels: Record<ProposalStateKey, string> = {
+const stateLabels: Record<ProposalState, string> = {
   unknown: "Desconhecida",
   pending: "Pendente",
   active: "Em votação",
@@ -62,506 +59,320 @@ const stateLabels: Record<ProposalStateKey, string> = {
   expired: "Expirada",
 };
 
+// O contrato de staking recusa taxas acima disso.
+const MAX_APR_BPS = 500_000;
+
+const stakingInterface = new ethers.Interface(["function setApr(uint256 newAprBps)"]);
+const emptyVoter: Voter = { address: "", balance: 0, votingPower: 0, delegate: ethers.ZeroAddress };
+
 export default function GovernancePage() {
-  const [aprPercentInput, setAprPercentInput] = useState("15");
-  const [description, setDescription] = useState("Definir APR do staking para 15%");
-  const [selectedProposalId, setSelectedProposalId] = useState<number | null>(null);
-  const [snapshot, setSnapshot] = useState<GovernanceSnapshot>(emptySnapshot);
-  const [proposals, setProposals] = useState<ProposalCardData[]>([]);
-  const [txHash, setTxHash] = useState("");
-  const [error, setError] = useState("");
-  const [isConnecting, setIsConnecting] = useState(false);
   const hasWallet = useHasWallet();
-  const [isLoading, setIsLoading] = useState(false);
-  const [isProposing, setIsProposing] = useState(false);
-  const [isVotingFor, setIsVotingFor] = useState(false);
-  const [isVotingAgainst, setIsVotingAgainst] = useState(false);
-  const [isExecuting, setIsExecuting] = useState(false);
-  const [isMining, setIsMining] = useState(false);
+  const [dao, setDao] = useState<Dao | null>(null);
+  const [voter, setVoter] = useState(emptyVoter);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [aprPercentInput, setAprPercentInput] = useState("15");
+  const [busy, setBusy] = useState("");
+  const [success, setSuccess] = useState("");
+  const [error, setError] = useState("");
 
-  const missingAddressKeys = getMissingAddressKeys();
-  const isLocalNetwork = process.env.NEXT_PUBLIC_CHAIN_ID === LOCAL_CHAIN_ID;
-  const selectedProposal = proposals.find((item) => item.id === selectedProposalId) ?? null;
-  const aprBpsValue = percentToBps(Number(aprPercentInput || "0"));
-  const canCreateProposal = snapshot.votingPower >= snapshot.proposalThreshold && aprBpsValue > 0;
-  const canVote = selectedProposal?.state === "active" && !selectedProposal.hasVoted;
-  const canExecute = selectedProposal?.state === "succeeded";
+  const isConnected = Boolean(voter.address);
+  const aprBps = percentToBps(Number(aprPercentInput.replace(",", ".")) || 0);
+  const isAprValid = aprBps > 0 && aprBps <= MAX_APR_BPS;
+  const hasVotesToPropose = dao !== null && voter.votingPower >= dao.proposalThreshold;
+  const hasOwnDelegation = voter.delegate === voter.address;
 
-  const metrics = useMemo(() => {
-    return [
-      { label: "Total de propostas", value: snapshot.proposalCount.toString(), caption: "na DAO" },
-      { label: "Bloco atual", value: formatCompact(snapshot.currentBlock), caption: "Sepolia" },
-      { label: "Seu poder de voto", value: formatToken(snapshot.votingPower), caption: "AGRO delegados", highlight: true },
-      { label: "APR em vigor", value: formatAprPercent(snapshot.currentAprBps), caption: snapshot.currentAprBps ? `${formatCompact(snapshot.currentAprBps)} bps` : "sem leitura" },
-    ];
-  }, [snapshot]);
+  async function load(address: string) {
+    const missing = getMissingAddressKeys();
 
-  const statusItems = useMemo(() => {
-    return [
-      {
-        tone: missingAddressKeys.length === 0 ? "success" : "pending",
-        title: "Contratos prontos",
-        detail: missingAddressKeys.length === 0 ? "Todos os enderecos estao configurados." : `Faltam enderecos: ${missingAddressKeys.join(", ")}`,
-      },
-      {
-        tone: snapshot.address ? "success" : "pending",
-        title: "Carteira conectada",
-        detail: snapshot.address || "Conecte a carteira para interagir com a DAO.",
-      },
-      {
-        tone: selectedProposal?.state === "active" ? "warning" : selectedProposal?.state === "executed" ? "success" : "pending",
-        title: selectedProposal ? `Proposta #${selectedProposal.id}` : "Nenhuma proposta selecionada",
-        detail: selectedProposal ? getProposalStatusMessage(selectedProposal) : "Selecione uma proposta para acompanhar o ciclo de governanca.",
-      },
-      {
-        tone: txHash ? "success" : "pending",
-        title: "Ultima transacao",
-        detail: txHash || "Nenhuma tx recente.",
-      },
-    ] as const;
-  }, [missingAddressKeys, snapshot.address, selectedProposal, txHash]);
-
-  async function loadSnapshot(addressOverride?: string) {
-    if (missingAddressKeys.length > 0 || !hasEthereum()) {
-      return;
+    if (missing.length > 0) {
+      throw new Error(`Faltam endereços de contrato: ${missing.join(", ")}.`);
     }
 
-    setIsLoading(true);
+    const provider = getPublicProvider();
+    const contracts = getContracts(provider);
+    const [proposalCount, quorumVotes, proposalThreshold, currentBlock, currentAprBps] = await Promise.all([
+      contracts.dao.proposalCount(),
+      contracts.dao.quorumVotes(),
+      contracts.dao.proposalThreshold(),
+      provider.getBlockNumber(),
+      contracts.staking.activeAprBps(),
+    ]);
 
-    try {
-      const provider = getBrowserProvider();
-      const connectedWallet = await getConnectedWallet();
+    setDao({
+      proposalCount: Number(proposalCount),
+      currentBlock,
+      quorumVotes: toNumber(quorumVotes),
+      proposalThreshold: toNumber(proposalThreshold),
+      aprBps: Number(currentAprBps),
+    });
 
-      if (!connectedWallet && !addressOverride) {
-        return;
-      }
-
-      const walletAddress = addressOverride ?? connectedWallet!.address;
-      const contracts = await getReadContracts(provider);
-
-      const [proposalCount, quorumVotes, proposalThreshold, currentBlock, votingPower, currentAprBps] = await Promise.all([
-        contracts.dao.proposalCount(),
-        contracts.dao.quorumVotes(),
-        contracts.dao.proposalThreshold(),
-        provider.getBlockNumber(),
-        contracts.token.getVotes(walletAddress),
-        contracts.staking.activeAprBps().catch(() => BigInt(0)),
+    if (address) {
+      const [balance, votingPower, delegate] = await Promise.all([
+        contracts.token.balanceOf(address),
+        contracts.token.getVotes(address),
+        contracts.token.delegates(address),
       ]);
 
-      const nextSnapshot = {
-        address: walletAddress,
-        proposalCount: Number(proposalCount),
-        currentBlock,
-        quorumVotes: Number(ethers.formatUnits(quorumVotes, 18)),
-        proposalThreshold: Number(ethers.formatUnits(proposalThreshold, 18)),
-        votingPower: Number(ethers.formatUnits(votingPower, 18)),
-        currentAprBps: Number(currentAprBps),
-      };
+      setVoter({ address, balance: toNumber(balance), votingPower: toNumber(votingPower), delegate });
+    }
 
-      setSnapshot(nextSnapshot);
+    const ids = Array.from({ length: Number(proposalCount) }, (_, index) => Number(proposalCount) - index);
+    setProposals(await Promise.all(ids.map((id) => loadProposal(id, address))));
+  }
 
-      const proposalsLoaded = await loadProposalCards(provider, Number(proposalCount), walletAddress);
-      setProposals(proposalsLoaded);
-      setSelectedProposalId((current) => current ?? proposalsLoaded[0]?.id ?? null);
-    } catch (loadError) {
-      setError(getWalletErrorMessage(loadError));
+  async function run(action: string, successMessage: string, task: () => Promise<void>) {
+    setError("");
+    setSuccess("");
+    setBusy(action);
+
+    try {
+      await task();
+      setSuccess(successMessage);
+    } catch (taskError) {
+      setError(getWalletErrorMessage(taskError));
     } finally {
-      setIsLoading(false);
+      setBusy("");
     }
   }
 
-  async function loadProposalCards(provider: ethers.BrowserProvider, proposalCount: number, walletAddress: string) {
-    const contracts = await getReadContracts(provider);
-    const stakingInterface = new ethers.Interface(["function setApr(uint256 newAprBps)"]);
+  function send(
+    action: string,
+    successMessage: string,
+    transact: (contracts: ReturnType<typeof getContracts>, address: string) => Promise<ethers.ContractTransactionResponse>
+  ) {
+    return run(action, successMessage, async () => {
+      const { signer, address } = await connectOnRightNetwork();
+      const receipt = await (await transact(getContracts(signer), address)).wait();
+      await waitForPublicBlock(receipt!.blockNumber);
+      await load(address);
+    });
+  }
 
-    const loaded = await Promise.all(
-      Array.from({ length: proposalCount }, async (_, index) => {
-        const id = proposalCount - index;
-        const [proposalRaw, stateRaw, hasVoted] = await Promise.all([
-          contracts.dao.proposals(BigInt(id)),
-          contracts.dao.state(BigInt(id)),
-          contracts.dao.hasVoted(BigInt(id), walletAddress),
-        ]);
+  const handleConnect = () =>
+    run("connect", "", async () => {
+      const { address } = await connectOnRightNetwork();
+      await load(address);
+    });
 
-        let title = `Proposta #${id}`;
-        let descriptionText = `Acompanhamento do ciclo da proposta ${id}.`;
+  const handleDelegate = () =>
+    send("delegate", "Votos ativados. Eles valem para as próximas propostas.", ({ token }, address) => token.delegate(address));
 
-        try {
-          const decoded = stakingInterface.decodeFunctionData("setApr", proposalRaw.data as string);
-          const aprBps = Number(decoded[0]);
-          title = `Definir APR do staking para ${formatAprPercent(aprBps)}`;
-          descriptionText = proposalRaw.executed
-            ? `Aprovada e executada no protocolo.`
-            : mapProposalState(Number(stateRaw)) === "active"
-              ? `Encerramento no bloco ${proposalRaw.deadlineBlock.toString()}`
-              : `Ciclo registrado entre os blocos ${proposalRaw.snapshotBlock.toString()} e ${proposalRaw.deadlineBlock.toString()}`;
-        } catch {
-          title = `Proposta #${id}`;
-        }
-
-        const forVotes = Number(ethers.formatUnits(proposalRaw.forVotes, 18));
-        const quorumVotes = Number(ethers.formatUnits(proposalRaw.quorumVotes, 18));
-        const againstVotes = Number(ethers.formatUnits(proposalRaw.againstVotes, 18));
-
-        return {
-          id,
-          title,
-          description: descriptionText,
-          state: mapProposalState(Number(stateRaw)),
-          snapshotBlock: Number(proposalRaw.snapshotBlock),
-          deadlineBlock: Number(proposalRaw.deadlineBlock),
-          forVotes,
-          againstVotes,
-          hasVoted,
-          executed: proposalRaw.executed as boolean,
-          quorumVotes,
-          quorumReached: forVotes >= quorumVotes,
-        } satisfies ProposalCardData;
-      })
+  const handlePropose = () =>
+    send("propose", "Proposta criada.", (contracts) =>
+      contracts.dao.propose(
+        contractAddresses.staking,
+        0,
+        stakingInterface.encodeFunctionData("setApr", [aprBps]),
+        proposalTitle(aprBps)
+      )
     );
 
-    return loaded;
-  }
+  const handleVote = (id: number, support: boolean) =>
+    send(`${support ? "for" : "against"}-${id}`, "Voto registrado.", (contracts) => contracts.dao.vote(id, support));
 
-  async function handleConnect() {
-    setError("");
-    setTxHash("");
-    setIsConnecting(true);
+  const handleExecute = (id: number) =>
+    send(`execute-${id}`, "Proposta executada. A nova taxa já está valendo.", (contracts) => contracts.dao.execute(id));
 
-    try {
-      const { address } = await connectWallet();
-      await loadSnapshot(address);
-    } catch (connectError) {
-      setError(getWalletErrorMessage(connectError));
-    } finally {
-      setIsConnecting(false);
-    }
-  }
-
-  async function handlePropose() {
-    setError("");
-    setTxHash("");
-    setIsProposing(true);
-
-    try {
-      const provider = getBrowserProvider();
-      const { dao, signer } = await getWriteContracts(provider);
-      const staking = getDaoProposalTarget();
-      const stakingInterface = new ethers.Interface(["function setApr(uint256 newAprBps)"]);
-      const data = stakingInterface.encodeFunctionData("setApr", [BigInt(aprBpsValue)]);
-      const tx = await dao.propose(staking, 0, data, description);
-      const receipt = await tx.wait();
-
-      setTxHash(receipt?.hash ?? tx.hash);
-      await loadSnapshot(signer.address);
-    } catch (proposalError) {
-      setError(getWalletErrorMessage(proposalError));
-    } finally {
-      setIsProposing(false);
-    }
-  }
-
-  async function handleVote(support: boolean) {
-    if (!selectedProposal) {
-      return;
-    }
-
-    setError("");
-    setTxHash("");
-    support ? setIsVotingFor(true) : setIsVotingAgainst(true);
-
-    try {
-      const provider = getBrowserProvider();
-      const { dao, signer } = await getWriteContracts(provider);
-      const tx = await dao.vote(BigInt(selectedProposal.id), support);
-      const receipt = await tx.wait();
-
-      setTxHash(receipt?.hash ?? tx.hash);
-      await loadSnapshot(signer.address);
-    } catch (voteError) {
-      setError(getWalletErrorMessage(voteError));
-    } finally {
-      setIsVotingFor(false);
-      setIsVotingAgainst(false);
-    }
-  }
-
-  async function handleExecute() {
-    if (!selectedProposal) {
-      return;
-    }
-
-    setError("");
-    setTxHash("");
-    setIsExecuting(true);
-
-    try {
-      const provider = getBrowserProvider();
-      const { dao, signer } = await getWriteContracts(provider);
-      const tx = await dao.execute(BigInt(selectedProposal.id), { value: 0 });
-      const receipt = await tx.wait();
-
-      setTxHash(receipt?.hash ?? tx.hash);
-      await loadSnapshot(signer.address);
-    } catch (executeError) {
-      setError(getWalletErrorMessage(executeError));
-    } finally {
-      setIsExecuting(false);
-    }
-  }
-
-  async function handleMineBlocks(blocks: number) {
-    setError("");
-    setIsMining(true);
-
-    try {
-      const provider = getBrowserProvider();
-      await provider.send("hardhat_mine", [ethers.toQuantity(blocks)]);
-      await loadSnapshot();
-    } catch (mineError) {
-      setError(getWalletErrorMessage(mineError));
-    } finally {
-      setIsMining(false);
-    }
-  }
+  const handleMineBlocks = (blocks: number) =>
+    run(`mine-${blocks}`, "", async () => {
+      await getPublicProvider().send("hardhat_mine", [ethers.toQuantity(blocks)]);
+      await load(voter.address);
+    });
 
   useEffect(() => {
-    if (!hasEthereum() || missingAddressKeys.length > 0) {
-      return;
-    }
-
-    void loadSnapshot();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    getConnectedAddress()
+      .then(load)
+      .catch((loadError) => setError(getWalletErrorMessage(loadError)));
   }, []);
+
+  const spinner = (action: string) => (busy === action ? <Loader2 size={16} className="animate-spin" /> : null);
+
+  const connectButton = (
+    <Button onClick={handleConnect} size="lg" disabled={busy !== "" || !hasWallet}>
+      {spinner("connect") ?? <Wallet size={16} />}
+      {hasWallet ? "Conectar carteira" : "Precisa da MetaMask"}
+    </Button>
+  );
 
   return (
     <div className="governance-layout">
       <section className="staking-header">
         <div>
           <h1 className="mint-title">Governança</h1>
-          <p className="mint-subtitle">Vote em propostas e execute decisões aprovadas pela DAO com contexto claro e ações orientadas por estado.</p>
+          <p className="mint-subtitle">Quem tem AGRO decide a taxa do staking por votação. O contrato aplica o resultado.</p>
         </div>
-        <div className="mint-wallet-pill">
-          <span className="status-dot status-dot--success" />
-          {snapshot.address ? `${snapshot.address.slice(0, 6)}...${snapshot.address.slice(-4)} · Sepolia` : "Sepolia · carteira nao conectada"}
-        </div>
+        <WalletPill address={voter.address} />
       </section>
 
       <section className="staking-metrics governance-metrics">
-        {metrics.map((metric) => (
-          <MetricCard key={metric.label} label={metric.label} value={metric.value} caption={metric.caption} highlight={metric.highlight} />
-        ))}
+        <MetricCard label="Taxa em vigor" value={dao ? formatAprPercent(dao.aprBps) : "..."} caption="do staking, ao ano" highlight />
+        <MetricCard label="Propostas" value={dao ? String(dao.proposalCount) : "..."} caption="criadas até hoje" />
+        <MetricCard label="Quórum" value={dao ? formatCompact(dao.quorumVotes) : "..."} caption="AGRO a favor para aprovar" />
+        <MetricCard label="Bloco atual" value={dao ? formatInteger(dao.currentBlock) : "..."} caption={networkLabel} />
       </section>
 
-      <div className="governance-tabs">
-        <button className="governance-tab governance-tab--active" type="button">Propostas</button>
-        <button className="governance-tab" type="button" disabled>Historico</button>
-        <button className="governance-tab" type="button" disabled>Delegacao</button>
-      </div>
+      {error ? <div className="notice notice--error" role="alert">{error}</div> : null}
+      {success ? <div className="notice notice--success" role="status">{success}</div> : null}
 
       <div className="staking-grid governance-grid">
-        <div className="staking-main">
-          <Card className="staking-panel">
-            <CardHeader>
-              <div className="field-inline-header">
-                <div>
-                  <CardTitle>Nova proposta</CardTitle>
-                  <CardDescription>Informe o novo APR em percentual anual. A conversao para basis points ocorre automaticamente.</CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="mint-form-grid">
-                <div className="field-stack">
-                  <Label htmlFor="new-apr-percent">APR proposto (%)</Label>
-                  <Input
-                    id="new-apr-percent"
-                    value={aprPercentInput}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setAprPercentInput(value);
-                      setDescription(`Definir APR do staking para ${value || "0"}%`);
-                    }}
-                    placeholder="15"
-                  />
-                  <p className="field-hint">Equivale a {formatCompact(aprBpsValue)} bps.</p>
-                </div>
-                <div className="field-stack">
-                  <Label htmlFor="proposal-description">Descricao</Label>
-                  <Input
-                    id="proposal-description"
-                    value={description}
-                    onChange={(event) => setDescription(event.target.value)}
-                    placeholder="Definir APR do staking para 15%"
-                  />
-                </div>
-              </div>
+        <div className="proposal-list">
+          {dao === null || proposals.length < dao.proposalCount ? (
+            error ? null : <p className="card__description">Lendo as propostas...</p>
+          ) : proposals.length === 0 ? (
+            <Card className="staking-panel">
+              <CardContent>
+                <p className="card__description">Nenhuma proposta ainda. Quem tem votos suficientes pode criar a primeira.</p>
+              </CardContent>
+            </Card>
+          ) : (
+            proposals.map((item) => {
+              const totalVotes = item.forVotes + item.againstVotes;
+              const forPercent = totalVotes > 0 ? (item.forVotes / totalVotes) * 100 : 0;
+              const againstPercent = totalVotes > 0 ? 100 - forPercent : 0;
+              const canVote = busy === "" && !item.hasVoted && item.voteWeight > 0;
 
-              <div className="stake-estimate-box">
-                <EstimateRow label="Threshold para propor" value={formatToken(snapshot.proposalThreshold)} />
-                <EstimateRow label="Seu poder de voto" value={formatToken(snapshot.votingPower)} />
-              </div>
+              return (
+                <article key={item.id} className="proposal-card">
+                  <div className="proposal-card__top">
+                    <span className={`proposal-state-badge proposal-state-badge--${item.state}`}>{stateLabels[item.state]}</span>
+                    <span className="card__description">Proposta #{item.id}</span>
+                  </div>
+                  <h2 className="proposal-card__title">{item.title}</h2>
+                  <p className="card__description">{getStateHint(item)}</p>
 
-              <div className="staking-actions">
-                <Button onClick={handleConnect} variant="secondary" disabled={isConnecting || !hasWallet}>
-                  {isConnecting ? <Loader2 size={16} className="animate-spin" /> : <Wallet size={16} />}
-                  {snapshot.address ? "Carteira conectada" : "Conectar carteira"}
-                </Button>
+                  <div className="proposal-vote-summary">
+                    <span className="proposal-vote-summary__for">A favor · {formatToken(item.forVotes)}{totalVotes > 0 ? ` · ${Math.round(forPercent)}%` : ""}</span>
+                    <span className="proposal-vote-summary__against">Contra · {formatToken(item.againstVotes)}{totalVotes > 0 ? ` · ${Math.round(againstPercent)}%` : ""}</span>
+                  </div>
 
-                <Button onClick={handlePropose} size="lg" disabled={isProposing || missingAddressKeys.length > 0 || !canCreateProposal}>
-                  {isProposing ? <Loader2 size={16} className="animate-spin" /> : <Vote size={16} />}
-                  Criar proposta
-                </Button>
-              </div>
+                  <div className="proposal-vote-bar">
+                    <span className="proposal-vote-bar__for" style={{ width: `${forPercent}%` }} />
+                    <span className="proposal-vote-bar__against" style={{ width: `${againstPercent}%` }} />
+                  </div>
 
-              {!canCreateProposal ? <p className="field-hint">Voce precisa ter votos delegados acima do threshold para criar proposta.</p> : null}
-            </CardContent>
-          </Card>
+                  <div className="proposal-meta-grid">
+                    <MetaMini label="Início da votação" value={`bloco ${formatInteger(item.snapshotBlock)}`} />
+                    <MetaMini label="Fim da votação" value={`bloco ${formatInteger(item.deadlineBlock)}`} />
+                    <MetaMini label="Quórum" value={`${formatToken(item.quorumVotes)} · ${item.forVotes >= item.quorumVotes ? "atingido" : "pendente"}`} />
+                  </div>
 
-          <div className="proposal-list">
-            {proposals.length === 0 ? (
-              <Card className="staking-panel">
-                <CardContent>
-                  <p className="card__description">Nenhuma proposta registrada ainda.</p>
-                </CardContent>
-              </Card>
-            ) : (
-              proposals.map((item) => {
-                const totalVotes = item.forVotes + item.againstVotes;
-                const forPercent = totalVotes > 0 ? (item.forVotes / totalVotes) * 100 : item.state === "executed" ? 100 : 0;
-                const againstPercent = totalVotes > 0 ? (item.againstVotes / totalVotes) * 100 : 0;
-                const isSelected = selectedProposalId === item.id;
-
-                return (
-                  <article key={item.id} className={`proposal-card${isSelected ? " proposal-card--selected" : ""}`} onClick={() => setSelectedProposalId(item.id)}>
-                    <div className="proposal-card__top">
-                      <span className={`proposal-state-badge proposal-state-badge--${item.state}`}>{stateLabels[item.state]}</span>
-                      <span className="card__description">Proposta #{item.id}</span>
-                    </div>
-                    <h3 className="proposal-card__title">{item.title}</h3>
-                    <p className="card__description">{item.description}</p>
-
-                    <div className="proposal-vote-summary">
-                      <span className="proposal-vote-summary__for">A favor · {formatToken(item.forVotes)}{totalVotes > 0 ? ` · ${Math.round(forPercent)}%` : ""}</span>
-                      <span className="proposal-vote-summary__against">Contra · {formatToken(item.againstVotes)}{totalVotes > 0 ? ` · ${Math.round(againstPercent)}%` : ""}</span>
-                    </div>
-
-                    <div className="proposal-vote-bar">
-                      <span className="proposal-vote-bar__for" style={{ width: `${forPercent}%` }} />
-                      <span className="proposal-vote-bar__against" style={{ width: `${againstPercent}%` }} />
-                    </div>
-
-                    <div className="proposal-meta-grid">
-                      <MetaMini label="Inicio da votacao" value={`bloco ${formatCompact(item.snapshotBlock)}`} />
-                      <MetaMini label="Fim da votacao" value={`bloco ${formatCompact(item.deadlineBlock)}`} />
-                      <MetaMini label="Quorum minimo" value={`${formatToken(item.quorumVotes)} · ${item.quorumReached ? "atingido" : "pendente"}`} />
-                    </div>
-
-                    {item.state === "active" ? (
-                      <div className="proposal-inline-callout">
-                        Seu poder de voto disponivel: <strong>{formatToken(snapshot.votingPower)}</strong> · {item.hasVoted ? "voce ja votou nesta proposta" : "voce ainda nao votou nesta proposta"}
+                  {isConnected && item.state === "active" ? (
+                    <>
+                      <div className="proposal-inline-callout">{getVoteHint(item)}</div>
+                      <div className="proposal-actions-row">
+                        <Button onClick={() => handleVote(item.id, true)} variant="outline" disabled={!canVote}>
+                          {spinner(`for-${item.id}`)}
+                          Votar a favor
+                        </Button>
+                        <Button onClick={() => handleVote(item.id, false)} variant="outline" disabled={!canVote}>
+                          {spinner(`against-${item.id}`)}
+                          Votar contra
+                        </Button>
                       </div>
-                    ) : null}
+                    </>
+                  ) : null}
 
+                  {isConnected && item.state === "succeeded" ? (
                     <div className="proposal-actions-row">
-                      <Button onClick={() => void handleVote(true)} variant="outline" disabled={isVotingFor || item.state !== "active" || item.hasVoted || selectedProposalId !== item.id}>
-                        {isVotingFor && selectedProposalId === item.id ? <Loader2 size={16} className="animate-spin" /> : null}
-                        Votar a favor
-                      </Button>
-                      <Button onClick={() => void handleVote(false)} variant="outline" disabled={isVotingAgainst || item.state !== "active" || item.hasVoted || selectedProposalId !== item.id}>
-                        {isVotingAgainst && selectedProposalId === item.id ? <Loader2 size={16} className="animate-spin" /> : null}
-                        Votar contra
-                      </Button>
-                      <Button onClick={handleExecute} disabled={isExecuting || item.state !== "succeeded" || selectedProposalId !== item.id}>
-                        {isExecuting && selectedProposalId === item.id ? <Loader2 size={16} className="animate-spin" /> : null}
+                      <Button onClick={() => handleExecute(item.id)} disabled={busy !== ""}>
+                        {spinner(`execute-${item.id}`)}
                         Executar
                       </Button>
                     </div>
-
-                    <p className="field-hint">{getActionHint(item)}</p>
-                  </article>
-                );
-              })
-            )}
-          </div>
+                  ) : null}
+                </article>
+              );
+            })
+          )}
         </div>
 
         <div className="staking-side">
           <Card className="staking-panel">
             <CardHeader>
-              <CardTitle>Seu poder de voto</CardTitle>
-              <CardDescription>Contexto direto para decidir se voce pode propor, votar ou executar.</CardDescription>
+              <CardTitle>Seus votos</CardTitle>
+              <CardDescription>Cada AGRO na carteira vale um voto, depois de ativado. O que está em staking não conta.</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="reward-highlight">
-                <div>
-                  <strong className="reward-highlight__value">{formatCompact(snapshot.votingPower)}</strong>
-                  <span className="reward-highlight__unit">AGRO</span>
-                </div>
-                <p className="card__description">tokens delegados para voto</p>
-              </div>
-
-              <div className="position-progress">
-                <div className="position-progress__head">
-                  <span>Threshold para propor</span>
-                  <strong>{snapshot.proposalThreshold > 0 ? `${Math.min((snapshot.votingPower / snapshot.proposalThreshold) * 100, 100).toFixed(1)}%` : "0%"}</strong>
-                </div>
-                <div className="position-progress__bar">
-                  <span style={{ width: `${snapshot.proposalThreshold > 0 ? Math.min((snapshot.votingPower / snapshot.proposalThreshold) * 100, 100) : 0}%` }} />
-                </div>
-              </div>
-
-              <Link href="/staking" className="dual-cta-link">Delegar mais AGRO</Link>
-            </CardContent>
-          </Card>
-
-          <Card className="staking-panel">
-            <CardHeader>
-              <CardTitle>Status da DAO</CardTitle>
-              <CardDescription>Resumo operacional do momento da governanca.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="status-checklist">
-                {statusItems.map((item) => (
-                  <div key={item.title} className="status-checklist__item">
-                    <span className={`status-dot status-dot--${item.tone}`} />
+              {isConnected ? (
+                <>
+                  <div className="reward-highlight">
                     <div>
-                      <strong>{item.title}</strong>
-                      <p className="card__description">{item.detail}</p>
+                      <strong className="reward-highlight__value">{formatCompact(voter.votingPower)}</strong>
+                      <span className="reward-highlight__unit">votos</span>
                     </div>
+                    <p className="card__description">{formatToken(voter.balance)} na carteira</p>
                   </div>
-                ))}
-              </div>
-
-              {txHash ? <div className="notice notice--success">Acao de governanca enviada. Confirme o resultado no hash e siga para a proxima etapa do ciclo.</div> : null}
+                  {hasOwnDelegation ? (
+                    <p className="field-hint">Seus votos estão ativos e acompanham o saldo da carteira.</p>
+                  ) : (
+                    <>
+                      <p className="field-hint">
+                        {voter.delegate === ethers.ZeroAddress
+                          ? "Seus votos ainda não estão ativos. Ative uma vez e eles passam a acompanhar o saldo."
+                          : `Seus votos estão delegados para ${shortAddress(voter.delegate)}.`}
+                      </p>
+                      <Button onClick={handleDelegate} size="lg" disabled={busy !== "" || voter.balance === 0}>
+                        {spinner("delegate")}
+                        {voter.delegate === ethers.ZeroAddress ? "Ativar meus votos" : "Trazer meus votos de volta"}
+                      </Button>
+                      {voter.balance === 0 ? <p className="field-hint">Esta carteira não tem AGRO.</p> : null}
+                    </>
+                  )}
+                </>
+              ) : (
+                connectButton
+              )}
             </CardContent>
           </Card>
 
+          {isConnected ? (
+            <Card className="staking-panel">
+              <CardHeader>
+                <CardTitle>Nova proposta</CardTitle>
+                <CardDescription>Escolha a nova taxa anual do staking.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="field-stack">
+                  <Label htmlFor="new-apr-percent">Taxa proposta (%)</Label>
+                  <Input
+                    id="new-apr-percent"
+                    inputMode="decimal"
+                    value={aprPercentInput}
+                    onChange={(event) => setAprPercentInput(event.target.value)}
+                    placeholder="15"
+                  />
+                  {!isAprValid ? <p className="field-hint">Use um valor acima de 0 e até {formatAprPercent(MAX_APR_BPS)}.</p> : null}
+                </div>
+                <Button onClick={handlePropose} size="lg" disabled={busy !== "" || !hasVotesToPropose || !isAprValid}>
+                  {spinner("propose") ?? <Vote size={16} />}
+                  Criar proposta
+                </Button>
+                {dao && !hasVotesToPropose ? <p className="field-hint">Para propor, você precisa de {formatCompact(dao.proposalThreshold)} votos ativos.</p> : null}
+              </CardContent>
+            </Card>
+          ) : null}
+
           <Card className="staking-panel">
             <CardHeader>
-              <CardTitle>Ciclo de governanca</CardTitle>
-              <CardDescription>Resumo pedagógico do fluxo para a banca e para usuarios novos em Web3.</CardDescription>
+              <CardTitle>Como funciona</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="how-it-works-list">
-                <HowStep index="1" text="Criar proposta com novo parametro e justificativa." />
-                <HowStep index="2" text="Votacao aberta pelo periodo de blocos definido." />
-                <HowStep index="3" text="Quorum atingido e proposta aprovada libera execucao." />
-                <HowStep index="4" text="Parametro atualizado no protocolo on-chain." />
+                <HowStep index="1" text="Alguém com votos suficientes propõe uma nova taxa." />
+                <HowStep index="2" text="A votação fica aberta por um número fixo de blocos. O peso é o saldo de quando ela abriu." />
+                <HowStep index="3" text="Com quórum e maioria a favor, qualquer carteira pode executar, e a taxa muda no contrato." />
               </div>
 
-              {isLocalNetwork ? (
+              {chainId === LOCAL_CHAIN_ID ? (
                 <div className="local-tools-box">
-                  <strong>Ferramentas locais</strong>
+                  <strong>Só na rede local</strong>
                   <div className="local-tools-actions">
-                    <Button onClick={() => void handleMineBlocks(1)} variant="secondary" disabled={isMining}>
-                      {isMining ? <Loader2 size={16} className="animate-spin" /> : null}
-                      Avancar 1 bloco
-                    </Button>
-                    <Button onClick={() => void handleMineBlocks(20)} variant="secondary" disabled={isMining}>
-                      {isMining ? <Loader2 size={16} className="animate-spin" /> : null}
-                      Avancar 20 blocos
-                    </Button>
+                    {[1, 20].map((blocks) => (
+                      <Button key={blocks} onClick={() => handleMineBlocks(blocks)} variant="secondary" disabled={busy !== ""}>
+                        {spinner(`mine-${blocks}`)}
+                        Avançar {blocks} {blocks === 1 ? "bloco" : "blocos"}
+                      </Button>
+                    ))}
                   </div>
                 </div>
               ) : null}
@@ -573,81 +384,70 @@ export default function GovernancePage() {
   );
 }
 
-function getDaoProposalTarget() {
-  const target = process.env.NEXT_PUBLIC_AGRO_STAKING ?? "";
+async function loadProposal(id: number, address: string): Promise<Proposal> {
+  const { dao, token } = getContracts(getPublicProvider());
+  const [raw, stateIndex, hasVoted] = await Promise.all([
+    dao.proposals(id),
+    dao.state(id),
+    address ? dao.hasVoted(id, address) : false,
+  ]);
+  const state = proposalStates[Number(stateIndex)] ?? "unknown";
 
-  if (!target) {
-    throw new Error("NEXT_PUBLIC_AGRO_STAKING ausente");
-  }
-
-  return target;
+  return {
+    id,
+    title: decodeTitle(id, raw.data),
+    state,
+    snapshotBlock: Number(raw.snapshotBlock),
+    deadlineBlock: Number(raw.deadlineBlock),
+    forVotes: toNumber(raw.forVotes),
+    againstVotes: toNumber(raw.againstVotes),
+    quorumVotes: toNumber(raw.quorumVotes),
+    hasVoted,
+    voteWeight: address && state === "active" ? toNumber(await token.getPastVotes(address, raw.snapshotBlock)) : 0,
+  };
 }
 
-function mapProposalState(state: number): ProposalStateKey {
-  switch (state) {
-    case 1:
-      return "pending";
-    case 2:
-      return "active";
-    case 3:
-      return "defeated";
-    case 4:
-      return "succeeded";
-    case 5:
-      return "executed";
-    case 6:
-      return "expired";
+function proposalTitle(aprBps: number) {
+  return `Mudar a taxa do staking para ${formatAprPercent(aprBps)}`;
+}
+
+function decodeTitle(id: number, data: string) {
+  try {
+    return proposalTitle(Number(stakingInterface.decodeFunctionData("setApr", data)[0]));
+  } catch {
+    return `Proposta #${id}`;
+  }
+}
+
+function getStateHint(proposal: Proposal) {
+  switch (proposal.state) {
+    case "pending":
+      return "A votação ainda não começou.";
+    case "active":
+      return "Votação aberta.";
+    case "succeeded":
+      return "Aprovada. Falta alguém executar.";
+    case "executed":
+      return "Aprovada e aplicada no contrato.";
+    case "defeated":
+      return proposal.forVotes < proposal.quorumVotes ? "Não atingiu o quórum." : "A maioria votou contra.";
+    case "expired":
+      return "Aprovada, mas o prazo para executar acabou.";
     default:
-      return "unknown";
+      return "Estado não reconhecido.";
   }
 }
 
-function getProposalStatusMessage(proposal: ProposalCardData) {
-  if (proposal.state === "active") {
-    return `Aguardando votos ate o bloco ${formatCompact(proposal.deadlineBlock)}.`;
+function getVoteHint(proposal: Proposal) {
+  if (proposal.hasVoted) {
+    return "Seu voto já foi registrado.";
   }
 
-  if (proposal.state === "succeeded") {
-    return "Aprovada e pronta para execucao.";
+  if (proposal.voteWeight === 0) {
+    return "Você não tinha votos ativos quando esta votação abriu.";
   }
 
-  if (proposal.state === "executed") {
-    return "Fluxo encerrado com execucao registrada em cadeia.";
-  }
-
-  if (proposal.state === "pending") {
-    return `Aguardando abertura da votacao no bloco ${formatCompact(proposal.snapshotBlock)}.`;
-  }
-
-  return "Proposta acompanhada pela interface.";
-}
-
-function getActionHint(proposal: ProposalCardData) {
-  if (proposal.state === "executed") {
-    return "Proposta ja executada.";
-  }
-
-  if (proposal.state === "active") {
-    return proposal.hasVoted ? "Seu voto ja foi registrado nesta proposta." : "Votacao aberta. Registre seu voto antes do deadline.";
-  }
-
-  if (proposal.state === "succeeded") {
-    return "Execucao liberada apos quorum e aprovacao.";
-  }
-
-  if (proposal.state === "pending") {
-    return "A votacao ainda nao comecou.";
-  }
-
-  if (proposal.state === "defeated") {
-    return "Proposta derrotada ou sem quorum suficiente.";
-  }
-
-  if (proposal.state === "expired") {
-    return "Aprovada, mas o prazo para executar acabou.";
-  }
-
-  return "Acompanhe o estado da proposta.";
+  return `Seu voto vale ${formatToken(proposal.voteWeight)} nesta proposta.`;
 }
 
 function MetricCard({ label, value, caption, highlight = false }: { label: string; value: string; caption: string; highlight?: boolean }) {
@@ -657,15 +457,6 @@ function MetricCard({ label, value, caption, highlight = false }: { label: strin
       <strong className="metric-card__value">{value}</strong>
       <p className="metric-card__caption">{caption}</p>
     </article>
-  );
-}
-
-function EstimateRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="estimate-row">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
   );
 }
 
@@ -696,4 +487,12 @@ function formatCompact(value: number) {
 
 function formatToken(value: number) {
   return `${formatCompact(value)} AGRO`;
+}
+
+function toNumber(value: bigint) {
+  return Number(ethers.formatUnits(value, 18));
+}
+
+function formatInteger(value: number) {
+  return new Intl.NumberFormat("pt-BR").format(value);
 }

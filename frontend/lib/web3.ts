@@ -1,6 +1,6 @@
 "use client";
 
-import { BrowserProvider, Eip1193Provider, JsonRpcSigner } from "ethers";
+import { BrowserProvider, Eip1193Provider, getAddress } from "ethers";
 import { chainId, chainIdHex, networkLabel, rpcUrl } from "@/lib/network";
 
 declare global {
@@ -15,13 +15,13 @@ export function hasEthereum() {
 
 export function getBrowserProvider() {
   if (!hasEthereum()) {
-    throw new Error("No injected wallet found");
+    throw new Error("Instale a MetaMask para conectar uma carteira.");
   }
 
   const ethereum = window.ethereum;
 
   if (!ethereum) {
-    throw new Error("No injected wallet found");
+    throw new Error("Instale a MetaMask para conectar uma carteira.");
   }
 
   return new BrowserProvider(ethereum);
@@ -43,29 +43,14 @@ export async function connectWallet() {
   };
 }
 
-export async function getConnectedWallet() {
-  const provider = getBrowserProvider();
-  const accounts = (await provider.send("eth_accounts", [])) as string[];
-
-  if (accounts.length === 0) {
-    return null;
+/** Endereço de quem já autorizou o app antes. Não abre a carteira. */
+export async function getConnectedAddress(): Promise<string> {
+  if (!hasEthereum()) {
+    return "";
   }
 
-  const signer = await provider.getSigner();
-  const address = await signer.getAddress();
-  const network = await provider.getNetwork();
-
-  return {
-    provider,
-    signer,
-    address,
-    network,
-  };
-}
-
-export async function getSigner(): Promise<JsonRpcSigner> {
-  const { signer } = await connectWallet();
-  return signer;
+  const accounts = (await getBrowserProvider().send("eth_accounts", [])) as string[];
+  return accounts.length > 0 ? getAddress(accounts[0]) : "";
 }
 
 const UNKNOWN_CHAIN = 4902;
@@ -119,8 +104,8 @@ export function getWalletErrorMessage(error: unknown) {
 
   if (typeof error === "object" && error !== null) {
     const candidate = error as { shortMessage?: string; message?: string };
-    return candidate.shortMessage ?? candidate.message ?? "Unknown wallet error";
+    return candidate.shortMessage ?? candidate.message ?? "Erro desconhecido na carteira.";
   }
 
-  return "Unknown wallet error";
+  return "Erro desconhecido na carteira.";
 }

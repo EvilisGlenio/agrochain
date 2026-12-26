@@ -249,6 +249,12 @@ body {
   color: #ffffff;
 }
 
+.overview__intro .hero__eyebrow {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
 .overview__intro .hero__description {
   color: rgba(255, 255, 255, 0.76);
 }
@@ -1076,28 +1082,6 @@ body {
   gap: 24px;
 }
 
-.governance-tabs {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.governance-tab {
-  min-height: 46px;
-  padding: 10px 16px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--muted-foreground);
-  font-weight: 700;
-}
-
-.governance-tab--active {
-  color: var(--accent-link);
-  border-color: var(--accent);
-}
-
 .governance-grid {
   align-items: start;
 }
@@ -1118,14 +1102,6 @@ body {
   border: 1px solid var(--border);
   border-radius: 28px;
   background: rgba(255, 255, 255, 0.92);
-  cursor: pointer;
-  transition: border-color 160ms ease, box-shadow 160ms ease;
-}
-
-.proposal-card:hover,
-.proposal-card--selected {
-  border-color: rgba(47, 143, 31, 0.28);
-  box-shadow: 0 0 0 2px rgba(47, 143, 31, 0.08);
 }
 
 .proposal-card__top {

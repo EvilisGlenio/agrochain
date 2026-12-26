@@ -24,9 +24,9 @@ O **AgroChain** registra lotes de produção agrícola em blockchain. Cada lote 
 | Recompensas | Governança |
 |:---:|:---:|
 | <img src="docs/img/staking.png" alt="Tela de staking de AGRO" width="420"> | <img src="docs/img/governanca.png" alt="Tela de governança, com uma proposta em votação" width="420"> |
-| Saldo, valor em staking e recompensa para resgatar | Propostas com o placar, o quórum e o resultado |
+| Depósito, saque e recompensa para resgatar | Propostas com o placar, o quórum e o resultado |
 
-> As imagens são de uma rede local, com dados de teste. O selo "Sepolia" das telas é um texto fixo.
+> As imagens são de uma rede local, com dados de teste.
 
 ## Como funciona
 
@@ -44,6 +44,7 @@ flowchart LR
     O["Chainlink<br>ETH/USD"] -->|"preço"| S
 ```
 
+- **Leitura aberta:** lotes, staking e votações aparecem sem carteira. Ela só é pedida para enviar uma transação.
 - **Lotes:** só carteiras autorizadas emitem. Origem, peso, colheita e certificação ficam no contrato, sem depender de servidor.
 - **Caminho do lote:** o dono e carteiras autorizadas registram transporte, armazenagem e venda. A venda encerra o histórico.
 - **Votos:** o peso de cada voto é o saldo delegado em um bloco anterior à votação. Comprar token no meio dela não muda o resultado.
@@ -93,7 +94,7 @@ npm run dev
 
 **5. Prepare a MetaMask.** Adicione a rede `http://127.0.0.1:8545`, com chain ID `31337`, e importe a chave da `Account #0` que o `hardhat node` mostrou. Ela já tem AGRO e permissão para emitir lotes. Essa chave é pública: use só na rede local.
 
-Abra `http://localhost:3000` e siga pelo menu: emita um lote, faça staking e crie uma proposta. Antes de propor ou votar, delegue os votos para você mesmo com o `delegate.ts`, da próxima seção. Na rede local, a tela de governança tem botões para avançar os blocos e encerrar a votação.
+Abra `http://localhost:3000` e siga pelo menu: emita um lote, faça staking e crie uma proposta. Antes de propor ou votar, use o botão "Ativar meus votos", na tela de governança. Na rede local, a tela de governança tem botões para avançar os blocos e encerrar a votação.
 
 ## Usar pelo terminal
 
@@ -120,7 +121,9 @@ Copie o `.env.example` para `.env`, preencha a chave da carteira e os endereços
 | AgroStaking | [`0x44bcBC06E08BB6f7ec5023cA988875F3CdBE8196`](https://sepolia.etherscan.io/address/0x44bcBC06E08BB6f7ec5023cA988875F3CdBE8196) | [Sourcify](https://repo.sourcify.dev/11155111/0x44bcBC06E08BB6f7ec5023cA988875F3CdBE8196) |
 | AgroDAO | [`0x921764a5cb266B76790E1484A7024473E778f867`](https://sepolia.etherscan.io/address/0x921764a5cb266B76790E1484A7024473E778f867) | [Sourcify](https://repo.sourcify.dev/11155111/0x921764a5cb266B76790E1484A7024473E778f867) |
 
-Para usar esses contratos no frontend, troque os endereços no `frontend/.env.local`, com `NEXT_PUBLIC_CHAIN_ID=11155111` e `NEXT_PUBLIC_NETWORK_NAME=sepolia`. Emitir lotes neles exige autorização de quem publicou.
+O frontend já aponta para esses contratos. Sem o `frontend/.env.local`, ele abre na Sepolia. Emitir lotes neles exige autorização de quem publicou.
+
+Para colocar o app na Vercel, importe o repositório e escolha `frontend` como pasta raiz. Não precisa de variáveis de ambiente.
 
 Para publicar os seus, preencha `SEPOLIA_RPC_URL` e `SEPOLIA_PRIVATE_KEY` no `.env` e rode `npm run deploy:sepolia`.
 
