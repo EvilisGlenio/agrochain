@@ -12,6 +12,8 @@
 
 O **AgroChain** registra lotes de produção agrícola em blockchain. Cada lote vira um NFT e ganha uma página pública, com QR code e o caminho da colheita à venda. Quem tem o token AGRO pode deixá-lo em staking para ganhar recompensa e votar em mudanças, como a taxa desse rendimento.
 
+**[Abrir a demonstração](https://agrochain-self.vercel.app)**. Ela lê os contratos na rede de testes Sepolia, e você não precisa de carteira para ver.
+
 É um projeto acadêmico, um MVP feito para rodar em rede de testes.
 
 ## Telas
