@@ -1,17 +1,8 @@
 import Link from "next/link";
+import { contractAddresses } from "@/lib/contracts";
+import { chainId, networkLabel } from "@/lib/network";
 
-const config = {
-  network: process.env.NEXT_PUBLIC_NETWORK_NAME ?? "desconhecida",
-  chainId: process.env.NEXT_PUBLIC_CHAIN_ID ?? "desconhecido",
-  addresses: {
-    token: process.env.NEXT_PUBLIC_AGRO_TOKEN ?? "",
-    nft: process.env.NEXT_PUBLIC_AGRO_NFT ?? "",
-    staking: process.env.NEXT_PUBLIC_AGRO_STAKING ?? "",
-    dao: process.env.NEXT_PUBLIC_AGRO_DAO ?? "",
-  },
-};
-
-const contractStatus = Object.entries(config.addresses).map(([key, value]) => ({
+const contractStatus = Object.entries(contractAddresses).map(([key, value]) => ({
   key,
   configured: Boolean(value),
 }));
@@ -64,14 +55,14 @@ const steps = [
   {
     index: "01",
     title: "Emita um NFT de lote",
-    description: "Transforme um lote agro em um registro digital único, com metadados públicos e rastreabilidade verificável em blockchain.",
+    description: "Transforme um lote agro em um registro digital único, com os dados e o histórico guardados no contrato.",
     href: "/mint",
     cta: "Emitir um lote",
   },
   {
     index: "02",
     title: "Faça staking de AGRO",
-    description: "Bloqueie AGRO no protocolo para demonstrar incentivos econômicos, acúmulo de recompensa e participação ativa na rede.",
+    description: "Deposite AGRO, acompanhe a recompensa crescer e saque quando quiser.",
     href: "/staking",
     cta: "Ir para recompensas",
   },
@@ -92,7 +83,7 @@ export default function HomePage() {
         <h2 className="hero__title">Rastreabilidade e governança para cadeias agro em Web3.</h2>
         <p className="hero__description">
           Registre lotes como NFTs, incentive participação com AGRO e permita decisões coletivas
-          via DAO em uma demonstração objetiva para localhost ou Sepolia.
+          por votação, na rede de testes Sepolia. Dá para ver tudo sem carteira.
         </p>
 
         <div className="hero__actions">
@@ -120,8 +111,7 @@ export default function HomePage() {
           <h3 className="overview__title">Um MVP acadêmico para mostrar utilidade prática de blockchain no agro.</h3>
           <p className="hero__description">
             A AgroChain conecta rastreabilidade de lotes, incentivos econômicos e tomada de decisão
-            coletiva em uma única base on-chain. O foco da interface é reduzir atrito na demonstração
-            do fluxo completo.
+            coletiva nos mesmos contratos. Lotes, depósitos e votos são lidos direto da blockchain.
           </p>
         </div>
       </section>
@@ -129,17 +119,17 @@ export default function HomePage() {
       <section className="status-panel" aria-label="Ambiente atual">
         <div className="status-panel__header">
           <span className="hero__eyebrow">Ambiente atual</span>
-          <h3 className="status-panel__title">Contexto rápido para validar a demo antes de interagir com os contratos.</h3>
+          <h3 className="status-panel__title">Rede e contratos que esta página está usando.</h3>
         </div>
 
         <div className="status-grid">
           <article className="status-card">
             <span className="status-card__label">Rede</span>
-            <strong className="status-card__value">{config.network}</strong>
+            <strong className="status-card__value">{networkLabel}</strong>
           </article>
           <article className="status-card">
             <span className="status-card__label">Chain ID</span>
-            <strong className="status-card__value">{config.chainId}</strong>
+            <strong className="status-card__value">{chainId}</strong>
           </article>
           <article className="status-card">
             <span className="status-card__label">Contratos prontos</span>
